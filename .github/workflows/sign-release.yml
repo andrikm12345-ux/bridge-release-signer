@@ -1,0 +1,48 @@
+name: Bridge release signer
+on:
+  push:
+    branches: [main]
+    paths:
+      - sign-release.cjs
+      - .github/workflows/sign-release.yml
+      - release-request.json
+permissions:
+  contents: read
+concurrency:
+  group: bridge-signing
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --check sign-release.cjs && node sign-release.cjs --self-test
+  sign:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.SIGNING_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Require exact new release request
+        run: |
+          test -f release-request.json
+      - name: Publish authorized signed release privately
+        env:
+          BRIDGE_TARGET_REPO: ${{ secrets.BRIDGE_TARGET_REPO }}
+          PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
+          BRIDGE_SIGNING_KEY: ${{ secrets.BRIDGE_SIGNING_KEY }}
+          BRIDGE_PUBLIC_KEY: ${{ vars.BRIDGE_PUBLIC_KEY }}
+        run: node sign-release.cjs
