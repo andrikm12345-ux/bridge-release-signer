@@ -25,7 +25,7 @@ jobs:
       - run: node --check sign-release.cjs && node sign-release.cjs --self-test
   sign:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.SIGNING_ENABLED == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.SIGNING_ENABLED == 'true' && (contains(github.event.head_commit.added, 'release-request.json') || contains(github.event.head_commit.modified, 'release-request.json'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: release-signing
