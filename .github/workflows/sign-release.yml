@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - sign-release.cjs
+      - sign-release.integration.test.cjs
       - .github/workflows/sign-release.yml
       - release-request.json
 permissions:
@@ -22,7 +23,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - run: node --check sign-release.cjs && node sign-release.cjs --self-test
+      - run: node --check sign-release.cjs && node sign-release.cjs --self-test && node --test sign-release.integration.test.cjs
   sign:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.SIGNING_ENABLED == 'true' && (contains(github.event.head_commit.added, 'release-request.json') || contains(github.event.head_commit.modified, 'release-request.json'))
