@@ -29,6 +29,33 @@ function api(endpoint,method='GET',body){
   try{return JSON.parse(execFileSync('gh',args,{env,input:body===undefined?undefined:JSON.stringify(body),encoding:'utf8',maxBuffer:4000000,timeout:30000,stdio:['pipe','pipe','pipe']}));}
   catch{throw new Error('Private repository API request failed: '+method);}
 }
+// An explicit protected-branch request can precede its exact main push CI.
+async function resolveTestRun(req,env,request,sleep=ms=>new Promise(r=>setTimeout(r,ms)),attempts=36){
+  assert.match(req.commit,hex);assert.match(req.blob,hex);
+  assert.ok(req.testRun==null||(Number.isSafeInteger(req.testRun)&&req.testRun>0));
+  assert.match(env.BRIDGE_TARGET_REPO||'',/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
+  const prefix='repos/'+env.BRIDGE_TARGET_REPO;
+  const workflow='.github/workflows/bridge-tooling-checks.yml';
+  let id=req.testRun??null;
+  for(let i=0;i<attempts;i++){
+    if(id===null){
+      const rows=request(prefix+'/actions/workflows/bridge-tooling-checks.yml/runs?event=push&branch=main&head_sha='+req.commit+'&per_page=100').workflow_runs;
+      assert.ok(Array.isArray(rows));
+      const matches=rows.filter(r=>r.head_sha===req.commit&&r.path===workflow&&r.event==='push'&&r.head_branch==='main');
+      assert.ok(matches.length<=1,'Ambiguous CI run');
+      if(matches.length){id=matches[0].id;assert.ok(Number.isSafeInteger(id)&&id>0);}
+    }
+    if(id!==null){
+      const r=request(prefix+'/actions/runs/'+id);
+      assert.equal(r.head_sha,req.commit);assert.equal(r.path,workflow);
+      assert.equal(r.event,'push');assert.equal(r.head_branch,'main');
+      if(r.status==='completed'){assert.equal(r.conclusion,'success');return {...req,testRun:id};}
+      assert.ok(['queued','in_progress','waiting','requested','pending'].includes(r.status),'Unexpected CI status');
+    }
+    if(i+1<attempts)await sleep(5000);
+  }
+  throw Error('Exact CI did not complete within the bounded wait');
+}
 function publish(req,env,request){
   const repo=env.BRIDGE_TARGET_REPO;
   assert.match(repo||'',/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
@@ -43,6 +70,7 @@ function publish(req,env,request){
   assert.equal(run.status,'completed');
   assert.equal(run.conclusion,'success');
   assert.equal(run.path,'.github/workflows/bridge-tooling-checks.yml');
+  assert.equal(run.event,'push');assert.equal(run.head_branch,'main');
   const jobs=request(prefix+'/actions/runs/'+req.testRun+'/jobs?per_page=100');
   assert.ok(jobs.jobs.some(j=>j.name==='check'&&j.conclusion==='success'));
   const file=request(prefix+'/contents/worker-release.cjs?ref='+req.commit);
@@ -64,11 +92,12 @@ function publish(req,env,request){
   request(prefix+'/issues','POST',{title:'BRIDGE: supervisor-update '+commit.sha+' '+req.blob,body:'Authorized signed release '+sequence+'. Candidate verification and publication completed.'});
   return {commit:commit.sha,sequence,blob:req.blob};
 }
-function main(){
-  publish(JSON.parse(fs.readFileSync('release-request.json','utf8')),process.env,api);
+async function main(){
+  const req=await resolveTestRun(JSON.parse(fs.readFileSync('release-request.json','utf8')),process.env,api);
+  publish(req,process.env,api);
   console.log('Signed release published to private repository; installation not yet verified.');
 }
-module.exports={gitBlob,sign,publish};
+module.exports={gitBlob,sign,publish,resolveTestRun};
 if(require.main===module){
 if(process.argv.includes('--self-test')){
   const pair=crypto.generateKeyPairSync('ed25519'), other=crypto.generateKeyPairSync('ed25519');
@@ -85,6 +114,6 @@ if(process.argv.includes('--self-test')){
   assert.ok(!crypto.verify(null,Buffer.from(JSON.stringify({...data,blob:gitBlob(Buffer.from('modified'))})),pub,Buffer.from(signature,'base64')));
   console.log('Signer fixture checks passed.');
 }else{
-  try{main();}catch{console.error('Release rejected or publication failed. No key material printed. Inspect private release state before retrying.');process.exitCode=1;}
+  main().catch(()=>{console.error('Release rejected or publication failed. No key material printed. Inspect private release state before retrying.');process.exitCode=1;});
 }
 }
