@@ -16,17 +16,33 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      release_request: ${{ steps.request.outputs.changed }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Check release request change
+        id: request
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          if [[ "$BEFORE" =~ ^[a-f0-9]{40}$ && "$AFTER" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            if [[ "$(git diff --name-only "$BEFORE" "$AFTER")" == "release-request.json" ]] && test -f release-request.json; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - run: node --check sign-release.cjs && node sign-release.cjs --self-test && node --test sign-release.integration.test.cjs
   sign:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.SIGNING_ENABLED == 'true' && (contains(github.event.head_commit.added, 'release-request.json') || contains(github.event.head_commit.modified, 'release-request.json'))
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.SIGNING_ENABLED == 'true' && needs.test.outputs.release_request == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: release-signing
