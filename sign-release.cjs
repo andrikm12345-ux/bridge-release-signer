@@ -29,42 +29,47 @@ function api(endpoint,method='GET',body){
   try{return JSON.parse(execFileSync('gh',args,{env,input:body===undefined?undefined:JSON.stringify(body),encoding:'utf8',maxBuffer:4000000,timeout:30000,stdio:['pipe','pipe','pipe']}));}
   catch{throw new Error('Private repository API request failed: '+method);}
 }
-function main(){
-  const repo=process.env.BRIDGE_TARGET_REPO;
+function publish(req,env,request){
+  const repo=env.BRIDGE_TARGET_REPO;
   assert.match(repo||'',/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
-  assert.ok(process.env.PRIVATE_RELEASE_TOKEN);
-  const req=JSON.parse(fs.readFileSync('release-request.json','utf8'));
+  assert.ok(env.PRIVATE_RELEASE_TOKEN);
   assert.match(req.commit,hex);assert.match(req.blob,hex);
   assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
-  const sequence=Number(process.env.GITHUB_RUN_NUMBER)+1;
+  const sequence=Number(env.GITHUB_RUN_NUMBER)+1;
   assert.ok(Number.isSafeInteger(sequence)&&sequence>1);
   const prefix='repos/'+repo;
-  const run=api(prefix+'/actions/runs/'+req.testRun);
+  const run=request(prefix+'/actions/runs/'+req.testRun);
   assert.equal(run.head_sha,req.commit);
   assert.equal(run.status,'completed');
   assert.equal(run.conclusion,'success');
   assert.equal(run.path,'.github/workflows/bridge-tooling-checks.yml');
-  const jobs=api(prefix+'/actions/runs/'+req.testRun+'/jobs?per_page=100');
+  const jobs=request(prefix+'/actions/runs/'+req.testRun+'/jobs?per_page=100');
   assert.ok(jobs.jobs.some(j=>j.name==='check'&&j.conclusion==='success'));
-  const file=api(prefix+'/contents/worker-release.cjs?ref='+req.commit);
+  const file=request(prefix+'/contents/worker-release.cjs?ref='+req.commit);
   assert.equal(file.type,'file');assert.equal(file.path,'worker-release.cjs');assert.equal(file.encoding,'base64');
   const bytes=Buffer.from(file.content,'base64');
   assert.equal(gitBlob(bytes),req.blob);assert.equal(file.sha,req.blob);
-  const signature=sign(repo,bytes,sequence,process.env.BRIDGE_SIGNING_KEY,process.env.BRIDGE_PUBLIC_KEY);
-  const base=api(prefix+'/git/commits/'+req.commit);
-  const manifest=api(prefix+'/git/blobs','POST',{content:JSON.stringify(signature,null,2)+'\n',encoding:'utf-8'});
-  const tree=api(prefix+'/git/trees','POST',{base_tree:base.tree.sha,tree:[{path:'worker-release.sig.json',mode:'100644',type:'blob',sha:manifest.sha}]});
-  const commit=api(prefix+'/git/commits','POST',{message:'Signed bridge release '+sequence,tree:tree.sha,parents:[req.commit]});
+  const signature=sign(repo,bytes,sequence,env.BRIDGE_SIGNING_KEY,env.BRIDGE_PUBLIC_KEY);
+  const base=request(prefix+'/git/commits/'+req.commit);
+  const manifest=request(prefix+'/git/blobs','POST',{content:JSON.stringify(signature,null,2)+'\n',encoding:'utf-8'});
+  const tree=request(prefix+'/git/trees','POST',{base_tree:base.tree.sha,tree:[{path:'worker-release.sig.json',mode:'100644',type:'blob',sha:manifest.sha}]});
+  const commit=request(prefix+'/git/commits','POST',{message:'Signed bridge release '+sequence,tree:tree.sha,parents:[req.commit]});
   assert.match(commit.sha,hex);
-  api(prefix+'/git/refs','POST',{ref:'refs/tags/bridge-release-'+sequence,sha:commit.sha});
-  const signed=api(prefix+'/contents/worker-release.cjs?ref='+commit.sha);
+  request(prefix+'/git/refs','POST',{ref:'refs/tags/bridge-release-'+sequence,sha:commit.sha});
+  const signed=request(prefix+'/contents/worker-release.cjs?ref='+commit.sha);
   assert.equal(signed.sha,req.blob);
-  const published=api(prefix+'/contents/worker-release.sig.json?ref='+commit.sha);
+  const published=request(prefix+'/contents/worker-release.sig.json?ref='+commit.sha);
   assert.deepEqual(JSON.parse(Buffer.from(published.content,'base64').toString('utf8')),signature);
   // A trusted supervisor still verifies the signature and monotonic sequence on the phone.
-  api(prefix+'/issues','POST',{title:'BRIDGE: supervisor-update '+commit.sha+' '+req.blob,body:'Authorized signed release '+sequence+'. Candidate verification and publication completed.'});
+  request(prefix+'/issues','POST',{title:'BRIDGE: supervisor-update '+commit.sha+' '+req.blob,body:'Authorized signed release '+sequence+'. Candidate verification and publication completed.'});
+  return {commit:commit.sha,sequence,blob:req.blob};
+}
+function main(){
+  publish(JSON.parse(fs.readFileSync('release-request.json','utf8')),process.env,api);
   console.log('Signed release published to private repository; installation not yet verified.');
 }
+module.exports={gitBlob,sign,publish};
+if(require.main===module){
 if(process.argv.includes('--self-test')){
   const pair=crypto.generateKeyPairSync('ed25519'), other=crypto.generateKeyPairSync('ed25519');
   const pem=pair.privateKey.export({type:'pkcs8',format:'pem'});
@@ -80,4 +85,5 @@ if(process.argv.includes('--self-test')){
   console.log('Signer fixture checks passed.');
 }else{
   try{main();}catch{console.error('Release rejected or publication failed. No key material printed. Inspect private release state before retrying.');process.exitCode=1;}
+}
 }
