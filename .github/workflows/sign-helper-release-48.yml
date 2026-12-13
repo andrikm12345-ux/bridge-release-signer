@@ -1,0 +1,63 @@
+name: Bridge auxiliary release 48
+on:
+  push:
+    branches: [main, candidate/helper-release-48]
+    paths:
+      - sign-helper-release-48.cjs
+      - sign-helper-release-48.test.cjs
+      - helper-release-48-request.json
+      - .github/workflows/sign-helper-release-48.yml
+permissions:
+  contents: read
+concurrency:
+  group: bridge-signing
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      request: ${{ steps.request.outputs.changed }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --check sign-helper-release-48.cjs && node --test sign-helper-release-48.test.cjs
+      - name: Require separate exact request commit
+        id: request
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          if [[ "$BEFORE" =~ ^[a-f0-9]{40}$ && "$AFTER" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            if [[ "$(git diff --name-only "$BEFORE" "$AFTER")" == "helper-release-48-request.json" ]] && test -f helper-release-48-request.json; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+  sign:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && needs.test.outputs.request == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Sign the exact previously approved release 48 helper bundle
+        env:
+          SIGNING_ENABLED: ${{ vars.SIGNING_ENABLED }}
+          BRIDGE_TARGET_REPO: ${{ secrets.BRIDGE_TARGET_REPO }}
+          PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
+          BRIDGE_SIGNING_KEY: ${{ secrets.BRIDGE_SIGNING_KEY }}
+          BRIDGE_PUBLIC_KEY: ${{ vars.BRIDGE_PUBLIC_KEY }}
+        run: node sign-helper-release-48.cjs
