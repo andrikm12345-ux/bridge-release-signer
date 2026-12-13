@@ -42,7 +42,7 @@ jobs:
       - run: node --check sign-release.cjs && node sign-release.cjs --self-test && node --test sign-release.integration.test.cjs
   sign:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.SIGNING_ENABLED == 'true' && needs.test.outputs.release_request == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && needs.test.outputs.release_request == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: release-signing
@@ -58,8 +58,14 @@ jobs:
           test -f release-request.json
       - name: Publish authorized signed release privately
         env:
+          SIGNING_ENABLED: ${{ vars.SIGNING_ENABLED }}
           BRIDGE_TARGET_REPO: ${{ secrets.BRIDGE_TARGET_REPO }}
           PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
           BRIDGE_SIGNING_KEY: ${{ secrets.BRIDGE_SIGNING_KEY }}
           BRIDGE_PUBLIC_KEY: ${{ vars.BRIDGE_PUBLIC_KEY }}
-        run: node sign-release.cjs
+        run: |
+          if [ "$SIGNING_ENABLED" != true ]; then
+            echo 'Signing disabled; no release published.'
+            exit 0
+          fi
+          node sign-release.cjs
