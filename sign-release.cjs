@@ -9,7 +9,7 @@ const hex=/^[a-f0-9]{40}$/;
 function gitBlob(bytes){return crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');}
 function sign(repo,bytes,sequence,privatePem,publicPem){
   assert.match(repo,/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
-  assert.ok(bytes.length>0&&bytes.length<=160000);
+  assert.ok(bytes.length>0&&bytes.length<=1000000);
   assert.ok(Number.isSafeInteger(sequence)&&sequence>1);
   const key=crypto.createPrivateKey(privatePem), pub=crypto.createPublicKey(publicPem);
   assert.equal(key.asymmetricKeyType,'ed25519');
@@ -80,7 +80,8 @@ if(process.argv.includes('--self-test')){
   assert.ok(crypto.verify(null,Buffer.from(JSON.stringify(data)),pub,Buffer.from(signature,'base64')));
   assert.throws(()=>sign('example/private',bytes,2,pem,other.publicKey.export({type:'spki',format:'pem'})));
   assert.throws(()=>sign('example/private',bytes,1,pem,pub));
-  assert.throws(()=>sign('example/private',Buffer.alloc(160001),2,pem,pub));
+  assert.equal(sign('example/private',Buffer.alloc(1000000),2,pem,pub).blob,gitBlob(Buffer.alloc(1000000)));
+  assert.throws(()=>sign('example/private',Buffer.alloc(1000001),2,pem,pub));
   assert.ok(!crypto.verify(null,Buffer.from(JSON.stringify({...data,blob:gitBlob(Buffer.from('modified'))})),pub,Buffer.from(signature,'base64')));
   console.log('Signer fixture checks passed.');
 }else{
