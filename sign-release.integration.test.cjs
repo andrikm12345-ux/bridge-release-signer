@@ -5,7 +5,7 @@ const c=require('node:crypto');
 const {publish,gitBlob,resolveTestRun}=require('./sign-release.cjs');
 function fixture(fault){
   const pair=c.generateKeyPairSync('ed25519');
-  const bytes=Buffer.from('synthetic fixture; not a worker');
+  const bytes=Buffer.from(fault==='completeBundle'?'const BRIDGE_PLUS_QUOTA_181 = 1;':'synthetic fixture; not a worker');
   const req={commit:'a'.repeat(40),blob:gitBlob(bytes),testRun:123};
   const env={BRIDGE_TARGET_REPO:'example/private',PRIVATE_RELEASE_TOKEN:'fixture-not-a-token',GITHUB_RUN_NUMBER:'2',BRIDGE_SIGNING_KEY:pair.privateKey.export({type:'pkcs8',format:'pem'}),BRIDGE_PUBLIC_KEY:pair.publicKey.export({type:'spki',format:'pem'})};
   const calls=[];let manifest;
@@ -37,7 +37,7 @@ test('exact tested bytes are signed and published before installation is request
   a.equal(last.path,'repos/example/private/issues');
   a.equal(last.body.title,'BRIDGE: supervisor-update '+result.commit+' '+f.req.blob);
 });
-for(const fault of ['wrongCommit','failedTests','badJob','tampered']){
+for(const fault of ['wrongCommit','failedTests','badJob','tampered','completeBundle']){
   test('rejects '+fault+' before publishing',()=>{
     const f=fixture(fault);a.throws(()=>publish(f.req,f.env,f.api));
     a.ok(f.calls.every(x=>x.method==='GET'));
