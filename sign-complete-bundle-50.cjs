@@ -13,7 +13,7 @@ const groups=[
 ];
 const local=['tools/install-release-bundle-183.cjs','tools/install-control-178.cjs','tools/control-178-pins.json',
  'dashboard/state-proot-178.cjs','dashboard/view-178.cjs','termux-sidecars-178.sh','tools/plus-quota-dashboard-181.cjs'];
-const expectedFiles=[...groups.flatMap(([, ,dir,files])=>files.map(x=>dir+'/'+x)),...local,'tools/install-release-bundle-50.cjs',...Object.values(mapping)];
+const expectedFiles=[...groups.flatMap(([, ,dir,files])=>files.map(x=>dir+'/'+x)),...local,'tools/install-release-bundle-50.cjs',...Object.values(mapping),'native/install-native-bundle-50.cjs'];
 const own=(o,fields)=>assert.deepEqual(Object.keys(o).sort(),[...fields].sort());
 function validate(req){
  own(req,['version','commit','blob','testRun','sequence','files']);
