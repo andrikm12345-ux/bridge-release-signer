@@ -94,5 +94,12 @@ function api(endpoint,method='GET',body){
  return JSON.parse(execFileSync('gh',args,{env,input:body===undefined?undefined:JSON.stringify(body),
   encoding:'utf8',timeout:30000,maxBuffer:4000000,stdio:['pipe','pipe','pipe']}));
 }
-if(require.main===module){console.error('Candidate only; production signing workflow not connected.');process.exitCode=1;}
+if(require.main===module){try{
+ assert.equal(process.env.SIGNING_ENABLED,'true','signing-disabled');
+ assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch','manual-dispatch-required');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/main','protected-main-required');
+ const req=JSON.parse(fs.readFileSync('bundle-release-50-request.json','utf8'));
+ const staged=prepare(req,process.env,api);
+ console.log('signed release 50: '+publish(staged,api));
+}catch{console.error('release-50-signing-blocked');process.exitCode=1;}}
 module.exports={prepare,publish,expectedFiles,groups};
