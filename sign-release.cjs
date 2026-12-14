@@ -77,6 +77,7 @@ function publish(req,env,request){
   assert.equal(file.type,'file');assert.equal(file.path,'worker-release.cjs');assert.equal(file.encoding,'base64');
   const bytes=Buffer.from(file.content,'base64');
   assert.equal(gitBlob(bytes),req.blob);assert.equal(file.sha,req.blob);
+  assert.ok(!bytes.includes(Buffer.from('const BRIDGE_PLUS_QUOTA_181 = 1;')), 'This worker requires a complete bundle, without automatic install');
   const signature=sign(repo,bytes,sequence,env.BRIDGE_SIGNING_KEY,env.BRIDGE_PUBLIC_KEY);
   const base=request(prefix+'/git/commits/'+req.commit);
   const manifest=request(prefix+'/git/blobs','POST',{content:JSON.stringify(signature,null,2)+'\n',encoding:'utf-8'});

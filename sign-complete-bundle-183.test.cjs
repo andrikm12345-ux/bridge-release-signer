@@ -1,0 +1,81 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const {gitBlob}=require('./sign-release.cjs');
+const {prepare,publish,expectedFiles,groups}=require('./sign-complete-bundle-183.cjs');
+const repo='andrikm12345-ux/gpt-termux-bridge',prefix='repos/'+repo;
+const head='a'.repeat(40),tree='b'.repeat(40),tagged='c'.repeat(40);
+const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+function fixture(){
+ const bytes=Object.fromEntries(expectedFiles.map(name=>[name,Buffer.from('fixture '+name)]));
+ const old=Object.fromEntries(groups.flatMap(([,,d,ns])=>ns.map(n=>[d+'/'+n,hash(bytes[d+'/'+n])])));
+ const panelPin=hash(bytes['tools/plus-quota-dashboard-181.cjs']);
+ bytes['worker-release.cjs']=Buffer.from('const BRIDGE_PLUS_QUOTA_181 = 1;\nconst BRIDGE_PLUS_QUOTA_PANEL_181 = "'+panelPin+'";');
+ bytes['tools/control-178-pins.json']=Buffer.from(JSON.stringify({sha256:Object.fromEntries([
+  'tools/install-control-178.cjs','dashboard/state-proot-178.cjs','dashboard/view-178.cjs','termux-sidecars-178.sh',
+ ].map(n=>[n,hash(bytes[n])]))}));
+ bytes['tools/rollout-168-pins.json']=Buffer.from(JSON.stringify(old));
+ const req={version:183,commit:head,blob:gitBlob(bytes['worker-release.cjs']),testRun:41,sequence:49,
+  files:Object.fromEntries(expectedFiles.map(n=>[n,hash(bytes[n])]))};
+ const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519');
+ const env={BRIDGE_TARGET_REPO:repo,BRIDGE_SIGNING_KEY:privateKey.export({type:'pkcs8',format:'pem'}),
+  BRIDGE_PUBLIC_KEY:publicKey.export({type:'spki',format:'pem'})};
+ const run={id:41,head_sha:head,head_branch:'main',event:'push',path:'.github/workflows/bridge-tooling-checks.yml',
+  status:'completed',conclusion:'success'};
+ const calls=[],saved={},config={wrongManifest:false,conflictingTag:false};
+ function api(url,method='GET',body){
+  calls.push({url,method,body});
+  if(url===prefix+'/actions/runs/41')return run;
+  if(url===prefix+'/actions/runs/41/jobs?per_page=100')return {jobs:[{name:'check',conclusion:'success'}]};
+  if(url===prefix+'/git/commits/'+head)return {sha:head,tree:{sha:tree}};
+  if(url===prefix+'/compare/'+head+'...main')return {status:'ahead',merge_base_commit:{sha:head}};
+  if(url===prefix+'/git/matching-refs/tags/bridge-')return [{ref:'refs/tags/bridge-helper-release-'+(config.conflictingTag?49:48)}];
+  if(url===prefix+'/git/trees'&&method==='POST'){
+   assert.equal(body.base_tree,tree);
+   for(const row of body.tree)saved[row.path]=Buffer.from(row.content);
+   return {sha:tree};
+  }
+  if(url===prefix+'/git/commits'&&method==='POST'){assert.deepEqual(body.parents,[head]);return {sha:tagged};}
+  if(url===prefix+'/git/refs'&&method==='POST')return {ref:body.ref,object:{sha:tagged}};
+  if(url.startsWith(prefix+'/contents/')){
+   const [name,ref]=url.slice((prefix+'/contents/').length).split('?ref=');
+   const b=ref===head?bytes[name]:config.wrongManifest?Buffer.from('broken'):saved[name];
+   assert.ok(b);return {type:'file',path:name,encoding:'base64',sha:gitBlob(b),content:b.toString('base64')};
+  }
+  assert.fail('unexpected endpoint '+url);
+ }
+ return {api,bytes,req,env,run,calls,saved,config,publicKey};
+}
+
+test('complete same-sequence signatures are verified before one private tag, with no install issue',()=>{
+ const f=fixture(),staged=prepare(f.req,f.env,f.api);
+ assert.equal(staged.rows.length,4);
+ for(const {content} of staged.rows){
+  const {signature,...payload}=JSON.parse(content);
+  assert.equal(payload.sequence,49);
+  assert.equal(payload.workerBlob??payload.blob,f.req.blob);
+  assert.ok(crypto.verify(null,Buffer.from(JSON.stringify(payload)),f.publicKey,Buffer.from(signature,'base64')));
+ }
+ assert.ok(f.calls.every(c=>c.method==='GET'));
+ assert.equal(publish(staged,f.api),tagged);
+ assert.equal(f.calls.at(-1).body.ref,'refs/tags/bridge-bundle-release-49');
+ assert.ok(!f.calls.some(c=>c.url.endsWith('/issues')));
+});
+
+test('reject wrong SHA, candidate-only CI, changed pins and duplicate sequence before any write',()=>{
+ for(const type of ['sha','ci','pin','sequence']){
+  const f=fixture();
+  if(type==='sha')f.req.blob='d'.repeat(40);
+  if(type==='ci')f.run.head_branch='candidate/plus-quota-181';
+  if(type==='pin')f.bytes['boot/ctl.cjs']=Buffer.from('different');
+  if(type==='sequence')f.config.conflictingTag=true;
+  assert.throws(()=>prepare(f.req,f.env,f.api));
+  assert.ok(f.calls.every(c=>c.method==='GET'));
+ }
+});
+
+test('corrupt stored manifest prevents publishing any tag or issue',()=>{
+ const f=fixture(),staged=prepare(f.req,f.env,f.api);
+ f.config.wrongManifest=true;
+ assert.throws(()=>publish(staged,f.api));
+ assert.ok(!f.calls.some(c=>c.method==='POST'&&/\/(refs|issues)$/.test(c.url)));
+});
