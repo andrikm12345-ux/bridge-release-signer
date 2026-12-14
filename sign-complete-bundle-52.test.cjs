@@ -55,6 +55,8 @@ const stage=f=>prepare(f.req,f.env,f.api,f.prior);
 test('complete same-sequence signatures are verified before one private tag, with no install issue',()=>{
  const f=fixture(),staged=stage(f);
  assert.equal(staged.rows.length,5);
+ const index=JSON.parse(staged.rows.find(row=>row.path==='release-bundle.sig.json').content);
+ assert.equal(index.files['tools/recover-checkpoint-307.cjs'],hash(f.bytes['tools/recover-checkpoint-307.cjs']));
  for(const {content} of staged.rows){
   const {signature,...payload}=JSON.parse(content);
   assert.equal(payload.sequence,52);
@@ -68,10 +70,11 @@ test('complete same-sequence signatures are verified before one private tag, wit
 });
 
 test('reject wrong SHA, candidate-only CI, changed pins and duplicate sequence before any write',()=>{
- for(const type of ['sha','ci','pin','sequence','previous-release']){
+ for(const type of ['sha','ci','pin','sequence','previous-release','recovery-helper']){
   const f=fixture();
   if(type==='sha')f.req.blob='d'.repeat(40);
   if(type==='ci')f.run.head_branch='candidate/plus-quota-181';
+  if(type==='recovery-helper')delete f.req.files['tools/recover-checkpoint-307.cjs'];
   if(type==='pin')f.bytes['boot52/ctl.cjs']=Buffer.from('different');
   if(type==='sequence')f.config.conflictingTag=true;
   if(type==='previous-release')f.prior.files['boot/trust.cjs']='d'.repeat(64);

@@ -15,7 +15,7 @@ const groups=[
 const local=['tools/install-release-bundle-183.cjs','tools/install-control-178.cjs','tools/control-178-pins.json','tools/rollout-168-pins.json',
  'dashboard/state-proot-178.cjs','dashboard/view-178.cjs','termux-sidecars-178.sh','tools/plus-quota-dashboard-181.cjs'];
 const sourceFor=(dir,n)=>dir==='boot'&&['ctl.cjs','runtime.cjs'].includes(n)?'boot52/'+n:dir+'/'+n;
-const expectedFiles=[...groups.flatMap(([, ,dir,files])=>files.map(x=>sourceFor(dir,x))),...local,'termux-sidecars-52.sh','tools/install-release-bundle-52.cjs',...Object.values(mapping),'native/install-native-bundle-52.cjs'];
+const expectedFiles=[...groups.flatMap(([, ,dir,files])=>files.map(x=>sourceFor(dir,x))),...local,'termux-sidecars-51.sh','tools/install-release-bundle-52.cjs','tools/recover-checkpoint-307.cjs',...Object.values(mapping),'native/install-native-bundle-52.cjs'];
 const own=(o,fields)=>assert.deepEqual(Object.keys(o).sort(),[...fields].sort());
 function validate(req){
  own(req,['version','commit','blob','testRun','sequence','files']);
