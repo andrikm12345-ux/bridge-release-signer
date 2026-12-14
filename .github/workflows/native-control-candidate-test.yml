@@ -1,0 +1,21 @@
+name: Native manifest candidate tests
+on:
+  push:
+    branches: [candidate/native-control-manifest]
+    paths:
+      - 'sign-native-control-candidate*'
+      - 'sign-complete-bundle-50*'
+      - '.github/workflows/native-control-candidate-test.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --test sign-native-control-candidate.test.cjs sign-complete-bundle-183.test.cjs sign-complete-bundle-50.test.cjs
