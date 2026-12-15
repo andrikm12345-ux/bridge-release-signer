@@ -8,7 +8,9 @@ const hex=/^[a-f0-9]{40}$/,digest=/^[a-f0-9]{64}$/;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const blob=b=>crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 const own=(o,fields)=>assert.deepEqual(Object.keys(o).sort(),fields.slice().sort());
-function prepare(req,env,api){
+// expectedCore is a fixture dependency only; CLI always uses the fixed CORE.
+function prepare(req,env,api,expectedCore=CORE){
+ assert.match(expectedCore,hex);
  own(req,['version','commit','testRun','hookSha256']);
  assert.equal(req.version,1);assert.match(req.commit,hex);assert.match(req.hookSha256,digest);
  assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
@@ -35,7 +37,7 @@ function prepare(req,env,api){
   assert.equal(f.type,'file');assert.equal(f.path,name);assert.equal(f.encoding,'base64');
   const b=Buffer.from(f.content,'base64');assert.ok(b.length>0&&b.length<=1000000);assert.equal(blob(b),f.sha);return b;
  };
- assert.equal(blob(read('worker-release.cjs')),CORE);
+ assert.equal(blob(read('worker-release.cjs')),expectedCore);
  assert.equal(hash(read(PATH)),req.hookSha256);
  const prior=api(p+'/git/ref/tags/bridge-bundle-release-55');
  assert.equal(prior.ref,'refs/tags/bridge-bundle-release-55');
@@ -45,7 +47,7 @@ function prepare(req,env,api){
  const tree=api(p+'/git/commits/'+req.commit);
  assert.equal(tree.sha,req.commit);assert.match(tree.tree.sha,hex);
  const {key,pub}=keys(env.BRIDGE_SIGNING_KEY,env.BRIDGE_PUBLIC_KEY);
- const payload={repo:REPO,kind:'bridge-detached-notifier-boot-v1',coreSequence:55,workerBlob:CORE,source:req.commit,testRun:req.testRun,path:PATH,sha256:req.hookSha256};
+ const payload={repo:REPO,kind:'bridge-detached-notifier-boot-v1',coreSequence:55,workerBlob:expectedCore,source:req.commit,testRun:req.testRun,path:PATH,sha256:req.hookSha256};
  const manifest=JSON.stringify(signPayload(payload,key,pub),null,2)+'\n';
  return {prefix:p,source:req.commit,tree:tree.tree.sha,manifest};
 }
