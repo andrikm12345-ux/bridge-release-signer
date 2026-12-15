@@ -1,0 +1,43 @@
+name: Bridge Release57 installer kit (protected)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bridge-signing
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --test sign-release57-kit.test.cjs
+  sign:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Require separately reviewed main request
+        run: test "$(git diff --name-only HEAD^1 HEAD)" = release57-kit-request.json && test -f release57-kit-request.json
+      - name: Publish signed kit without installation
+        env:
+          SIGNING_ENABLED: ${{ vars.SIGNING_ENABLED }}
+          BRIDGE_TARGET_REPO: ${{ secrets.BRIDGE_TARGET_REPO }}
+          PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
+          BRIDGE_SIGNING_KEY: ${{ secrets.BRIDGE_SIGNING_KEY }}
+          BRIDGE_PUBLIC_KEY: ${{ vars.BRIDGE_PUBLIC_KEY }}
+        run: node sign-release57-kit.cjs
