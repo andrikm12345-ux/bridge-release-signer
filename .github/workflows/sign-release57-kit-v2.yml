@@ -47,7 +47,8 @@ jobs:
       - name: Require a new standalone main request
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git diff --name-status --no-renames HEAD^1 HEAD)" = "$(printf 'A\trelease57-kit-v2-request.json')"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD)" = "release57-kit-v2-request.json"
+          test "$(git diff --numstat HEAD^1 HEAD)" = "1\t1\trelease57-kit-v2-request.json"
           test -f release57-kit-v2-request.json && test ! -L release57-kit-v2-request.json
       - name: Audit exact release and owner authorization without signing key
         env:
