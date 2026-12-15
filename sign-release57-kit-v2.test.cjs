@@ -108,6 +108,17 @@ test('owner dispatch confirms the exact request and Bridge CI; no extra keys or 
  env.OWNER_CONFIRMATION=ownerConfirmation(raw,requestSha);
  assert.equal(env.OWNER_CONFIRMATION,`SIGN ${releaseTag(commit)} ${requestSha} ${commit} ${id}`);
  assert.deepEqual(authorize(raw,env),{commit,testRun:id});
+ for(const nl of ['\n','\r\n']){
+  const wrapped=`SIGN bridge-release57-kit-v2-${nl}  ${commit}${nl}  ${requestSha}${nl}  ${commit} ${id}${nl}`;
+  assert.deepEqual(authorize(raw,{...env,OWNER_CONFIRMATION:wrapped}),{commit,testRun:id});
+ }
+ for(const value of [
+  env.OWNER_CONFIRMATION.replace(commit,commit.slice(0,20)+'\n'+commit.slice(20)),
+  env.OWNER_CONFIRMATION.replace(requestSha,requestSha.slice(0,20)+'\n'+requestSha.slice(20)),
+  env.OWNER_CONFIRMATION.replace(` ${id}`,' 1\n00'),
+  env.OWNER_CONFIRMATION.replace('v2-','v2- '),env.OWNER_CONFIRMATION.replace('v2-','v2-\u200b'),
+  env.OWNER_CONFIRMATION.replace('v2-','v2-\r'),env.OWNER_CONFIRMATION+'\nextra',' '.repeat(513)
+ ])assert.throws(()=>authorize(raw,{...env,OWNER_CONFIRMATION:value}),/owner-confirmation-/);
  for(const change of [{GITHUB_REF_PROTECTED:'false'},{GITHUB_REF:'refs/heads/candidate'},{GITHUB_RUN_ATTEMPT:'2'},
   {GITHUB_WORKFLOW_REF:'another/workflow'},{GITHUB_REPOSITORY:REPO},{GITHUB_EVENT_NAME:'push'},
   {GITHUB_ACTOR_ID:'0'},{GITHUB_ACTOR:'other'},{GITHUB_TRIGGERING_ACTOR:'automation'},
