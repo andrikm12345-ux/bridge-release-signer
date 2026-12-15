@@ -39,10 +39,14 @@ test('Release57 v2 preserves v1 and only accepts an empty exact v2 slot',()=>{
  assert.ok(kitNames.includes('tools/release57-legacy-drain.cjs'));
 });
 
-test('release57 installer CI must include the new offline transition suite',()=>{
+test('release57 installer CI must include offline transition and controlled reboot safety',()=>{
  assert.throws(()=>ci(fake,commit,id,true));
- const checked=route=>{const v=fake(route);if(v.jobs)v.jobs[0].steps=[...steps,{name:'Release57 offline transition and installer kit',status:'completed',conclusion:'success'}];return v;};
- assert.doesNotThrow(()=>ci(checked,commit,id,true));
+ const offline={name:'Release57 offline transition and installer kit',status:'completed',conclusion:'success'};
+ const reboot={name:'Release57 controlled reboot safety and recovery',status:'completed',conclusion:'success'};
+ const checked=extra=>route=>{const v=fake(route);if(v.jobs)v.jobs[0].steps=[...steps,...extra];return v;};
+ assert.throws(()=>ci(checked([offline]),commit,id,true));
+ assert.throws(()=>ci(checked([offline,{...reboot,conclusion:'skipped'}]),commit,id,true));
+ assert.doesNotThrow(()=>ci(checked([offline,reboot]),commit,id,true));
 });
 
 test('Release57 v2 rejects a candidate-branch run and missing legacy helpers before using any key',()=>{

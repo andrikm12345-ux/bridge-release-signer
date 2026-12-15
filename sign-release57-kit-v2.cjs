@@ -22,7 +22,8 @@ function ci(api,source,id,installer=false){
  const js=api(p+'/actions/runs/'+id+'/attempts/'+run.run_attempt+'/jobs?per_page=100');assert.equal(js.total_count,1);assert.equal(js.jobs.length,1);
  const j=js.jobs[0];assert.equal(j.name,'check');assert.equal(j.head_sha,source);assert.equal(j.run_id,id);assert.equal(j.run_attempt,run.run_attempt);assert.equal(j.status,'completed');assert.equal(j.conclusion,'success');
  for(const n of ['Worker JavaScript syntax','Release55 monotonic recovery regressions','Core53 and terminal unit regressions','Nested tmux real terminal fixture','Remaining bridge regression tests','Chromium form smoke test (mobile viewport)'])assert.equal(j.steps.filter(s=>s.name===n&&s.status==='completed'&&s.conclusion==='success').length,1);
- if(installer)assert.equal(j.steps.filter(s=>s.name==='Release57 offline transition and installer kit'&&s.status==='completed'&&s.conclusion==='success').length,1);
+ if(installer)for(const n of ['Release57 offline transition and installer kit','Release57 controlled reboot safety and recovery'])
+  assert.equal(j.steps.filter(s=>s.name===n&&s.status==='completed'&&s.conclusion==='success').length,1);
  const cmp=api(p+'/compare/'+source+'...main');assert.ok(['identical','ahead'].includes(cmp.status)&&cmp.merge_base_commit?.sha===source);
 }
 function sourceFor(n){const native=n.startsWith('native/'),worker=n==='worker-release.cjs';
