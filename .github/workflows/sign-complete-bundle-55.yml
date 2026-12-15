@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '22'
       - name: Require separately reviewed main request
-        run: test "$(git diff --name-only HEAD^1 HEAD)" = bundle-release-54-request.json && test -f bundle-release-54-request.json
+        run: test "$(git diff --name-only HEAD^1 HEAD)" = bundle-release-55-request.json && test -f bundle-release-55-request.json
       - name: Publish all signatures in one private tag without an install issue
         env:
           SIGNING_ENABLED: ${{ vars.SIGNING_ENABLED }}
