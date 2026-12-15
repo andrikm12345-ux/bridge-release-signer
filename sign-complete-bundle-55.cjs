@@ -22,7 +22,7 @@ const componentFiles={
 };
 const mapping=Object.fromEntries(componentFiles.native.map(n=>[n,'native/'+n.replace(/\.(cjs|sh)$/,'-55.$1')]));
 const componentSource=(c,n)=>c==='core'?'worker-release.cjs':c==='native'?mapping[n]:c==='updater'?'tools/'+n:sourceFor(c,n);
-const expectedFiles=[...Object.entries(componentFiles).flatMap(([c,ns])=>ns.map(n=>componentSource(c,n))).filter(n=>n!=='worker-release.cjs'),...local,'boot/runtime.cjs','termux-sidecars-51.sh','native/install-native-bundle-55.cjs'];
+const expectedFiles=[...Object.entries(componentFiles).flatMap(([c,ns])=>ns.map(n=>componentSource(c,n))).filter(n=>n!=='worker-release.cjs'),...local,'boot/runtime.cjs','termux-sidecars-51.sh','native/install-native-bundle-55.cjs','native/update-release-55.cjs'];
 const requiredSteps=['Worker JavaScript syntax','Release55 monotonic recovery regressions','Release54 paid accounting and signed component plan','Core53 and terminal unit regressions','Nested tmux real terminal fixture','Remaining bridge regression tests','Chromium form smoke test (mobile viewport)'];
 const own=(o,fields)=>assert.deepEqual(Object.keys(o).sort(),[...fields].sort());
 function validate(req){
