@@ -1,7 +1,7 @@
 name: Release56 independent kit signer checks
 on:
   push:
-    branches: [main, candidate/release56-kit-signature]
+    branches: [main, candidate/release56-kit-signature, candidate/release56-reboot-kit-v2]
     paths:
       - 'sign-release56-kit*.cjs'
       - '.github/workflows/check-release56-kit.yml'
