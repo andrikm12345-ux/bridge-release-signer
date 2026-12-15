@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commit": "6c16c0c685d049ad489dfefabfbbe2f2bc679f51",
+  "testRun": 49492631266,
+  "files": {
+    "native/native-health-55-detached.cjs": "381caabf02f1007a1db14267e82e1ff3d305fc2b593b5b564c1b2764bc37d450",
+    "native/native-startup-55-detached.cjs": "50a1d678f34790c74d3f276267e143c3ffeca21e29a2fdd171d796b29251e7b9",
+    "native/native-boot-hook-55-detached.sh": "eaf018f60e3c50aba75f42c5fca4e89df32dd5138ce634fea53df63bb6988e6e",
+    "native/migrate-native-55-detached.cjs": "db5c50a5030e8c78be42104129d28e08949c55654e9202cb6a850b014982894d"
+  }
+}
