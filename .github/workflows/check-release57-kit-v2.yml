@@ -6,6 +6,7 @@ on:
       - 'sign-release57-kit-v2*.cjs'
       - '.github/workflows/check-release57-kit-v2.yml'
       - '.github/workflows/sign-release57-kit-v2.yml'
+      - 'release57-kit-v2-request.json'
 permissions:
   contents: read
 jobs:
@@ -19,4 +20,5 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - run: node --test sign-release57-kit-v2.test.cjs sign-helper-release-48.test.cjs
+      - name: Audit and test signer policy
+        run: node --test sign-release57-kit-v2.test.cjs sign-helper-release-48.test.cjs
