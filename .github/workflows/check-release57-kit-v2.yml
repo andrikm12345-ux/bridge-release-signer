@@ -1,7 +1,7 @@
 name: Release57 v2 independent kit signer checks
 on:
   push:
-    branches: [main, candidate/release57-kit-v2, fix/request-refresh-policy, request/release57-kit-v2-fix]
+    branches: [main, candidate/release57-kit-v2, fix/request-refresh-policy, request/release57-kit-v2-fix, candidate/release57-kit-immutable, 'request/release57-kit-revision-*']
     paths:
       - 'sign-release57-kit-v2*.cjs'
       - '.github/workflows/check-release57-kit-v2.yml'

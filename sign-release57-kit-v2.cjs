@@ -6,6 +6,9 @@ const {keys,signPayload}=require('./sign-helper-release-48.cjs');
 const REPO='andrikm12345-ux/gpt-termux-bridge',OLD='851e1139cb24e6542e0800554dd0c71fa539f27b',NEXT='5006bca516caa73e75c045127ff0bc5c80cda071';
 const OLD_SOURCE='0453021bc0ba4f907c462fd8a63eec99fcac1408',TARGET_SOURCE='0c980b0cea9a6a7772b2ce21f5a59a13b0d8e94f',TARGET_CI=49530237201,RETAINED_SOURCE='23e3be6d845169ba7475a56fbce79562cd3c6cce';
 const TAG='bridge-release57-kit-v2',OUT='release57-kit-v2.json';
+const BASE_KIT='330b153abfa8540a49d49439f98a942fba6dfc49';
+const BASE_SOURCE='0296b5276b441896d66c02cb1ece522ee22d4cfd',BASE_CI=49604747789;
+const INDEX='38b9c42cc84ad8041ab34d425fc57dffcd721eb0a3d673ef170325a5d04a7cb3';
 const SIGNER='andrikm12345-ux/bridge-release-signer',OWNER='andrikm12345-ux',OWNER_ID='282589609';
 const REQUEST='release57-kit-v2-request.json',WORKFLOW='.github/workflows/sign-release57-kit-v2.yml';
 const OLD_TAG='bridge-release57-kit-v1',OLD_TAG_COMMIT='29466db921291f7dd2a67e09c7bc9c6a82ca0025';
@@ -16,11 +19,15 @@ const kitNames=['boot/runtime.cjs','boot/trust.cjs','boot55/runtime.cjs','native
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex'),blob=b=>crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 const hex=/^[a-f0-9]{40}$/,own=(o,ks)=>assert.deepEqual(Object.keys(o).sort(),ks.slice().sort());
 const encode=x=>Buffer.from(JSON.stringify(x)+'\n');
+function releaseTag(source){assert.match(source,hex);return `${TAG}-${source}`;}
+function standaloneRequest(diff){
+ assert.match(diff,/^[AM]\trelease57-kit-v2-request[.]json\n?$/u,'request-only-commit-required');
+}
 function ownerConfirmation(raw,requestSha){
  assert.ok(Buffer.isBuffer(raw)&&raw.length>0&&raw.length<=16384,'request-size');
  const req=JSON.parse(raw);
  assert.match(requestSha,hex);assert.match(req.commit,hex);assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
- return `SIGN ${TAG} ${requestSha} ${req.commit} ${req.testRun}`;
+ return `SIGN ${releaseTag(req.commit)} ${requestSha} ${req.commit} ${req.testRun}`;
 }
 function authorize(raw,env){
  assert.equal(env.GITHUB_REPOSITORY,SIGNER);assert.equal(env.GITHUB_REF,'refs/heads/main');
@@ -65,10 +72,28 @@ function ci(api,source,id,installer=false){
 function sourceFor(n){const native=n.startsWith('native/'),worker=n==='worker-release.cjs';
  return [worker?TARGET_SOURCE:native?OLD_SOURCE:RETAINED_SOURCE,native?n.replace(/\.(cjs|sh)$/,'-55-detached.$1'):['boot/ctl.cjs','boot/runtime.cjs','boot/supervisor.cjs'].includes(n)?n.replace('boot/','boot55/'):n];
 }
-function publicationSlot(api,p){
+function publicationSlot(api,p,source){
  const previous=api(p+'/git/ref/tags/'+V1);assert.equal(previous.ref,'refs/tags/'+V1);assert.equal(previous.object.sha,V1_COMMIT);
  const original=api(p+'/git/ref/tags/'+OLD_TAG);assert.equal(original.ref,'refs/tags/'+OLD_TAG);assert.equal(original.object.type,'commit');assert.equal(original.object.sha,OLD_TAG_COMMIT);
- assert.ok(!api(p+'/git/matching-refs/tags/'+TAG).some(x=>x.ref==='refs/tags/'+TAG),'kit-v2-already-exists');
+ const base=api(p+'/git/ref/tags/'+TAG);assert.equal(base.ref,'refs/tags/'+TAG);assert.equal(base.object.type,'commit');assert.equal(base.object.sha,BASE_KIT);
+ const tag=releaseTag(source);
+ assert.ok(!api(p+'/git/matching-refs/tags/'+tag).some(x=>x.ref==='refs/tags/'+tag),'kit-tag-already-exists');
+}
+function retainedTarget(bundle,target,publicKey,{source=BASE_SOURCE,testRun=BASE_CI,indexDigest=INDEX}={}){
+ const key=crypto.createPublicKey(publicKey);assert.equal(key.asymmetricKeyType,'ed25519');
+ const {signature,...manifest}=bundle.manifest;
+ assert.equal(manifest.repo,REPO);assert.equal(manifest.kind,'bridge-release57-installer-kit-v1');
+ assert.equal(manifest.sequence,57);assert.equal(manifest.workerBlob,NEXT);
+ assert.equal(manifest.source,source);assert.equal(manifest.testRun,testRun);assert.equal(manifest.indexDigest,indexDigest);
+ assert.match(signature,/^[A-Za-z0-9+/]{86}==$/);
+ assert.ok(crypto.verify(null,Buffer.from(JSON.stringify(manifest)),key,Buffer.from(signature,'base64')),'base-kit-signature');
+ const targetJson=Buffer.from(bundle.files['target.json'],'base64');
+ assert.equal(sha(targetJson),manifest.files['target.json'],'base-target-hash');
+ const saved=JSON.parse(targetJson);
+ assert.equal(sha(Buffer.from(JSON.stringify(saved.index))),indexDigest,'base-index-digest');
+ own(saved.files,targetNames);
+ for(const n of targetNames)assert.equal(saved.files[n],target[n].toString('base64'),'target-bytes:'+n);
+ return {targetJson,indexDigest};
 }
 function audit(req,env,api){
  own(req,['version','commit','testRun','helpers','target']);assert.equal(req.version,57);assert.match(req.commit,hex);assert.notEqual(req.commit,V1_SOURCE);assert.notEqual(req.commit,TARGET_SOURCE);assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
@@ -80,36 +105,35 @@ function audit(req,env,api){
  };
  const oldTag=api(p+'/git/ref/tags/bridge-bundle-release-55');assert.equal(oldTag.object.sha,'2eab3d21860ccf4d213562dff8babdf6492b2454');
  const nativeTag=api(p+'/git/ref/tags/bridge-native55-detached-v1');assert.equal(nativeTag.object.sha,'44cbab6ff219624d98f4ffb560763ca07edd0f37');
- publicationSlot(api,p);
+ publicationSlot(api,p,req.commit);
  assert.equal(blob(read(OLD_SOURCE,'worker-release.cjs',OLD)),OLD);
  const target=Object.fromEntries(targetNames.map(n=>{const [c,f]=sourceFor(n);return [n,read(c,f,req.target[n])];}));
  assert.equal(blob(target['worker-release.cjs']),NEXT);
+ const base=api(p+'/contents/'+OUT+'?ref='+BASE_KIT);
+ const kitBytes=Buffer.from(base.content,'base64');
+ assert.equal(base.type,'file');assert.equal(base.path,OUT);assert.equal(base.encoding,'base64');
+ assert.ok(kitBytes.length>0&&kitBytes.length<=1000000);assert.equal(blob(kitBytes),base.sha);
+ const retained=retainedTarget(JSON.parse(kitBytes),target,env.BRIDGE_PUBLIC_KEY);
  const helpers=Object.fromEntries(kitNames.map(n=>[n,read(req.commit,n,req.helpers[n])]));
  const tree=api(p+'/git/commits/'+req.commit);assert.equal(tree.sha,req.commit);assert.match(tree.tree.sha,hex);
- return {p,source:req.commit,tree:tree.tree.sha,target,helpers,testRun:req.testRun};
+ return {p,source:req.commit,tree:tree.tree.sha,...retained,helpers,testRun:req.testRun};
 }
-function seal({p,source,tree,target,helpers,testRun},env){
- const pins=Object.fromEntries(targetNames.map(n=>[n,sha(target[n])])),group=c=>Object.fromEntries(groups[c].map(n=>[n,pins[c+'/'+n]]));
+function seal({p,source,tree,targetJson,indexDigest,helpers,testRun},env){
+ assert.equal(indexDigest,INDEX);
  const {key,pub}=keys(env.BRIDGE_SIGNING_KEY,env.BRIDGE_PUBLIC_KEY),sign=v=>signPayload(v,key,pub);
- const signatures={
- worker:sign({repo:REPO,path:'worker-release.cjs',blob:NEXT,sequence:57}),
- cold:sign({repo:REPO,kind:'bridge-cold-boot-v1',workerBlob:NEXT,sequence:57,files:group('boot')}),
- qa:sign({repo:REPO,kind:'bridge-physical-adb-v1',workerBlob:NEXT,sequence:57,files:group('qa')}),
- native:sign({repo:REPO,kind:'bridge-native-control-v1',workerBlob:NEXT,sequence:57,source:TARGET_SOURCE,testRun:TARGET_CI,files:group('native')})};
- const index=sign({repo:REPO,kind:'bridge-core-transition-v1',previousSequence:56,previousBlob:OLD,sequence:57,workerBlob:NEXT,source:TARGET_SOURCE,testRun:TARGET_CI,files:pins});
- const targetJson=encode({files:Object.fromEntries(targetNames.map(n=>[n,target[n].toString('base64')])),index,signatures});
  const files={...helpers,'target.json':targetJson};
- const manifest=sign({repo:REPO,kind:'bridge-release57-installer-kit-v1',sequence:57,source,testRun,workerBlob:NEXT,indexDigest:sha(Buffer.from(JSON.stringify(index))),files:Object.fromEntries([...kitNames,'target.json'].map(n=>[n,sha(files[n])]))});
+ const manifest=sign({repo:REPO,kind:'bridge-release57-installer-kit-v1',sequence:57,source,testRun,workerBlob:NEXT,indexDigest,files:Object.fromEntries([...kitNames,'target.json'].map(n=>[n,sha(files[n])]))});
  const content=encode({manifest,files:Object.fromEntries([...kitNames,'target.json'].map(n=>[n,files[n].toString('base64')]))});
  assert.ok(content.length<=16000000);
  return {p,source,tree,content};
 }
 function publish(s,api){
+ const ref='refs/tags/'+releaseTag(s.source);
  const b=api(s.p+'/git/blobs','POST',{content:s.content.toString('base64'),encoding:'base64'});assert.equal(b.sha,blob(s.content));
  const t=api(s.p+'/git/trees','POST',{base_tree:s.tree,tree:[{path:OUT,mode:'100644',type:'blob',sha:b.sha}]});assert.match(t.sha,hex);
  const c=api(s.p+'/git/commits','POST',{message:'Independently signed Release57 installer kit v2',tree:t.sha,parents:[s.source]});assert.match(c.sha,hex);
  const actual=api(s.p+'/git/blobs/'+b.sha);assert.equal(actual.encoding,'base64');assert.ok(Buffer.from(actual.content,'base64').equals(s.content));
- const ref='refs/tags/'+TAG,result=api(s.p+'/git/refs','POST',{ref,sha:c.sha});assert.equal(result.ref,ref);assert.equal(result.object.sha,c.sha);return c.sha;
+ const result=api(s.p+'/git/refs','POST',{ref,sha:c.sha});assert.equal(result.ref,ref);assert.equal(result.object.sha,c.sha);return c.sha;
 }
 function client(token,{readOnly=false}={}){
  assert.ok(typeof token==='string'&&token.length>0,'api-token-required');
@@ -120,11 +144,17 @@ function client(token,{readOnly=false}={}){
 };}
 if(require.main===module)try{
  const [mode,...args]=process.argv.slice(2);
- if(mode==='confirmation'){
+ if(mode==='request-check'){
+  assert.equal(args.length,0);
+  assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),process.env.GITHUB_SHA);
+  standaloneRequest(execFileSync('git',['diff','--name-status','--no-renames','HEAD^1','HEAD'],{encoding:'utf8',maxBuffer:4096}));
+  assert.ok(fs.lstatSync(REQUEST).isFile(),'request-regular-file-required');
+ }else if(mode==='confirmation'){
   assert.equal(args.length,2);process.stdout.write(ownerConfirmation(fs.readFileSync(args[0]),args[1])+'\n');
  }else{
   assert.ok(['audit','sign'].includes(mode)&&args.length===0);
   const env=process.env,raw=fs.readFileSync(REQUEST),req=authorize(raw,env);
+  standaloneRequest(execFileSync('git',['diff','--name-status','--no-renames','HEAD^1','HEAD'],{encoding:'utf8',maxBuffer:4096}));
   // Existing cross-repo token; `audit` limits this client to GET and
   // cannot access the release key. Its underlying credential is not read-only.
   const api=client(env.PRIVATE_RELEASE_TOKEN,{readOnly:true}),signerApi=client(env.SIGNER_AUDIT_TOKEN,{readOnly:true});
@@ -133,9 +163,9 @@ if(require.main===module)try{
   if(mode==='audit')console.log('Release57 exact-main audit passed');
   else{
    assert.equal(env.SIGNING_ENABLED,'true');
-   authorize(raw,env);signerCI(signerApi,env.GITHUB_SHA);publicationSlot(api,'repos/'+REPO);
+   authorize(raw,env);signerCI(signerApi,env.GITHUB_SHA);publicationSlot(api,'repos/'+REPO,req.commit);
    console.log('signed Release57 kit: '+publish(seal(material,env),client(env.PRIVATE_RELEASE_TOKEN)));
   }
  }
 }catch{console.error('release57-kit-signing-blocked');process.exitCode=1;}
-module.exports={audit,publish,ci,sourceFor,publicationSlot,ownerConfirmation,authorize,signerCI,kitNames,targetNames,REPO,SIGNER,OWNER,OWNER_ID,WORKFLOW,TARGET_SOURCE,TARGET_CI,OLD_SOURCE,RETAINED_SOURCE,OLD,NEXT,TAG,OUT};
+module.exports={audit,publish,ci,sourceFor,publicationSlot,releaseTag,standaloneRequest,retainedTarget,ownerConfirmation,authorize,signerCI,kitNames,targetNames,REPO,SIGNER,OWNER,OWNER_ID,WORKFLOW,TARGET_SOURCE,TARGET_CI,OLD_SOURCE,RETAINED_SOURCE,OLD,NEXT,TAG,OUT,BASE_KIT,INDEX};
