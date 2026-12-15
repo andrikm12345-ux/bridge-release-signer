@@ -29,13 +29,21 @@ function ownerConfirmation(raw,requestSha){
  assert.match(requestSha,hex);assert.match(req.commit,hex);assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
  return `SIGN ${releaseTag(req.commit)} ${requestSha} ${req.commit} ${req.testRun}`;
 }
+function normalizeConfirmation(value){
+ assert.ok(typeof value==='string'&&value.length<=512&&/^[\x20-\x7e\t\r\n]+$/u.test(value),'owner-confirmation-format');
+ assert.ok(!/\r(?!\n)/u.test(value),'owner-confirmation-format');
+ // Mobile paste may wrap after the fixed tag prefix and between fields.
+ // Never strip whitespace inside either SHA, the tag suffix or the CI ID.
+ return value.replace(/^SIGN[ \t\r\n]+bridge-release57-kit-v2-[ \t]*\r?\n[ \t]*/u,'SIGN bridge-release57-kit-v2-')
+  .replace(/(?:\r?\n[ \t]*)+$/u,'').replace(/[ \t\r\n]+/gu,' ');
+}
 function authorize(raw,env){
  assert.equal(env.GITHUB_REPOSITORY,SIGNER);assert.equal(env.GITHUB_REF,'refs/heads/main');
  assert.equal(env.GITHUB_WORKFLOW_REF,`${SIGNER}/${WORKFLOW}@refs/heads/main`);
  assert.equal(env.GITHUB_REF_PROTECTED,'true');assert.equal(env.GITHUB_EVENT_NAME,'workflow_dispatch');
  assert.equal(env.GITHUB_RUN_ATTEMPT,'1');assert.equal(env.GITHUB_ACTOR,OWNER);
  assert.equal(env.GITHUB_ACTOR_ID,OWNER_ID);assert.equal(env.GITHUB_TRIGGERING_ACTOR,OWNER);
- assert.equal(env.OWNER_CONFIRMATION,ownerConfirmation(raw,env.GITHUB_SHA),'owner-confirmation-mismatch');
+ assert.ok(normalizeConfirmation(env.OWNER_CONFIRMATION)===ownerConfirmation(raw,env.GITHUB_SHA),'owner-confirmation-mismatch');
  return JSON.parse(raw);
 }
 function signerCI(api,sha){
