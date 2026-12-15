@@ -23,3 +23,13 @@ test('release56 signing request requires exact complete fixed file closure befor
  assert.deepEqual(sourceFor('boot/runtime.cjs'),[OLD_SOURCE,'boot55/runtime.cjs']);
  assert.deepEqual(sourceFor('native/native-health.cjs'),[TARGET_SOURCE,'native/native-health-55-detached.cjs']);
 });
+
+test('release56 corrected kit has an independent immutable publication slot',()=>{
+ const {publicationSlot,TAG}=require('./sign-release56-kit.cjs');assert.equal(TAG,'bridge-release56-kit-v2');
+ const previous={ref:'refs/tags/bridge-release56-kit-v1',object:{sha:'679ed05f8274a9205105e4c46b21f739f89e875e'}};
+ const p='repos/'+REPO;
+ const fake=route=>route===p+'/git/ref/tags/bridge-release56-kit-v1'?previous:[];
+ assert.doesNotThrow(()=>publicationSlot(fake,p));
+ assert.throws(()=>publicationSlot(route=>route.includes('/matching-refs/')?[{ref:'refs/tags/'+TAG}]:previous,p),/kit-v2-already-exists/);
+ assert.throws(()=>publicationSlot(route=>route.includes('/matching-refs/')?[]:{...previous,object:{sha:'0'.repeat(40)}},p));
+});
