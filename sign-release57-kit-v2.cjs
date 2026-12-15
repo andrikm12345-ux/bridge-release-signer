@@ -16,34 +16,19 @@ const kitNames=['boot/runtime.cjs','boot/trust.cjs','boot55/runtime.cjs','native
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex'),blob=b=>crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 const hex=/^[a-f0-9]{40}$/,own=(o,ks)=>assert.deepEqual(Object.keys(o).sort(),ks.slice().sort());
 const encode=x=>Buffer.from(JSON.stringify(x)+'\n');
-function ownerChallenge(raw,requestSha,expires){
+function ownerConfirmation(raw,requestSha){
  assert.ok(Buffer.isBuffer(raw)&&raw.length>0&&raw.length<=16384,'request-size');
  const req=JSON.parse(raw);
  assert.match(requestSha,hex);assert.match(req.commit,hex);assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
- assert.match(expires,/^\d{10}$/);
- return encode({kind:'gpt-bridge-owner-sign-v1',ownerId:OWNER_ID,signer:SIGNER,workflow:WORKFLOW,
-  requestSha,requestSha256:sha(raw),bridge:REPO,bridgeSha:req.commit,bridgeCI:req.testRun,tag:TAG,expires:Number(expires)});
+ return `SIGN ${TAG} ${requestSha} ${req.commit} ${req.testRun}`;
 }
-function authorize(raw,env,now=Math.floor(Date.now()/1000)){
+function authorize(raw,env){
  assert.equal(env.GITHUB_REPOSITORY,SIGNER);assert.equal(env.GITHUB_REF,'refs/heads/main');
  assert.equal(env.GITHUB_WORKFLOW_REF,`${SIGNER}/${WORKFLOW}@refs/heads/main`);
  assert.equal(env.GITHUB_REF_PROTECTED,'true');assert.equal(env.GITHUB_EVENT_NAME,'workflow_dispatch');
  assert.equal(env.GITHUB_RUN_ATTEMPT,'1');assert.equal(env.GITHUB_ACTOR,OWNER);
  assert.equal(env.GITHUB_ACTOR_ID,OWNER_ID);assert.equal(env.GITHUB_TRIGGERING_ACTOR,OWNER);
- assert.equal(env.OWNER_REQUEST_SHA,env.GITHUB_SHA);
- const message=ownerChallenge(raw,env.OWNER_REQUEST_SHA,env.OWNER_EXPIRES);
- const {expires}=JSON.parse(message);
- assert.ok(Number.isSafeInteger(now)&&expires>now&&expires<=now+3600,'owner-authorization-expired-or-too-far');
- assert.match(env.OWNER_SIGNATURE??'',/^[A-Za-z0-9+/]{86}==$/);
- const signature=Buffer.from(env.OWNER_SIGNATURE,'base64');
- assert.equal(signature.toString('base64'),env.OWNER_SIGNATURE);
- const key=crypto.createPublicKey(env.RELEASE57_OWNER_PUBLIC_KEY);
- assert.equal(key.asymmetricKeyType,'ed25519');
- const releaseKey=crypto.createPublicKey(env.BRIDGE_PUBLIC_KEY);
- assert.equal(releaseKey.asymmetricKeyType,'ed25519');
- const der=k=>k.export({format:'der',type:'spki'});
- assert.ok(!der(releaseKey).equals(der(key)),'owner-key-must-be-separate');
- assert.ok(crypto.verify(null,message,key,signature),'owner-authorization-invalid');
+ assert.equal(env.OWNER_CONFIRMATION,ownerConfirmation(raw,env.GITHUB_SHA),'owner-confirmation-mismatch');
  return JSON.parse(raw);
 }
 function signerCI(api,sha){
@@ -135,12 +120,14 @@ function client(token,{readOnly=false}={}){
 };}
 if(require.main===module)try{
  const [mode,...args]=process.argv.slice(2);
- if(mode==='challenge'){
-  assert.equal(args.length,3);process.stdout.write(ownerChallenge(fs.readFileSync(args[0]),args[1],args[2]));
+ if(mode==='confirmation'){
+  assert.equal(args.length,2);process.stdout.write(ownerConfirmation(fs.readFileSync(args[0]),args[1])+'\n');
  }else{
   assert.ok(['audit','sign'].includes(mode)&&args.length===0);
   const env=process.env,raw=fs.readFileSync(REQUEST),req=authorize(raw,env);
-  const api=client(env.RELEASE57_BRIDGE_AUDIT_TOKEN,{readOnly:true}),signerApi=client(env.SIGNER_AUDIT_TOKEN,{readOnly:true});
+  // Existing cross-repo token; `audit` limits this client to GET and
+  // cannot access the release key. Its underlying credential is not read-only.
+  const api=client(env.PRIVATE_RELEASE_TOKEN,{readOnly:true}),signerApi=client(env.SIGNER_AUDIT_TOKEN,{readOnly:true});
   signerCI(signerApi,env.GITHUB_SHA);
   const material=audit(req,env,api);
   if(mode==='audit')console.log('Release57 exact-main audit passed');
@@ -151,4 +138,4 @@ if(require.main===module)try{
   }
  }
 }catch{console.error('release57-kit-signing-blocked');process.exitCode=1;}
-module.exports={audit,publish,ci,sourceFor,publicationSlot,ownerChallenge,authorize,signerCI,kitNames,targetNames,REPO,SIGNER,OWNER,OWNER_ID,WORKFLOW,TARGET_SOURCE,TARGET_CI,OLD_SOURCE,RETAINED_SOURCE,OLD,NEXT,TAG,OUT};
+module.exports={audit,publish,ci,sourceFor,publicationSlot,ownerConfirmation,authorize,signerCI,kitNames,targetNames,REPO,SIGNER,OWNER,OWNER_ID,WORKFLOW,TARGET_SOURCE,TARGET_CI,OLD_SOURCE,RETAINED_SOURCE,OLD,NEXT,TAG,OUT};

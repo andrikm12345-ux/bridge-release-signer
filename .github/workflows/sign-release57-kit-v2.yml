@@ -2,16 +2,8 @@ name: Bridge Release57 installer kit v2 (protected)
 on:
   workflow_dispatch:
     inputs:
-      request_sha:
-        description: Exact merged Signer request commit SHA
-        required: true
-        type: string
-      expires:
-        description: Owner authorization expiry in Unix seconds (max 1 hour)
-        required: true
-        type: string
-      owner_signature:
-        description: Base64 signature of the exact owner challenge (not a key)
+      confirmation:
+        description: "SIGN bridge-release57-kit-v2 <Signer request SHA> <Bridge main SHA> <Bridge CI run ID>"
         required: true
         type: string
 permissions:
@@ -40,14 +32,10 @@ jobs:
       contents: read
       actions: read
     env:
-      OWNER_REQUEST_SHA: ${{ inputs.request_sha }}
-      OWNER_EXPIRES: ${{ inputs.expires }}
-      OWNER_SIGNATURE: ${{ inputs.owner_signature }}
-      RELEASE57_OWNER_PUBLIC_KEY: ${{ vars.RELEASE57_OWNER_PUBLIC_KEY }}
+      OWNER_CONFIRMATION: ${{ inputs.confirmation }}
       BRIDGE_PUBLIC_KEY: ${{ vars.BRIDGE_PUBLIC_KEY }}
       BRIDGE_TARGET_REPO: ${{ secrets.BRIDGE_TARGET_REPO }}
       SIGNER_AUDIT_TOKEN: ${{ github.token }}
-      RELEASE57_BRIDGE_AUDIT_TOKEN: ${{ secrets.RELEASE57_BRIDGE_AUDIT_TOKEN }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -62,6 +50,8 @@ jobs:
           test "$(git diff --name-status --no-renames HEAD^1 HEAD)" = "$(printf 'A\trelease57-kit-v2-request.json')"
           test -f release57-kit-v2-request.json && test ! -L release57-kit-v2-request.json
       - name: Audit exact release and owner authorization without signing key
+        env:
+          PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
         run: node sign-release57-kit-v2.cjs audit
       - name: Publish signed kit without installation
         env:

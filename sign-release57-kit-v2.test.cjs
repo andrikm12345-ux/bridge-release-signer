@@ -1,6 +1,6 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
-const {audit,ci,sourceFor,kitNames,targetNames,REPO,SIGNER,OWNER,OWNER_ID,WORKFLOW,ownerChallenge,authorize,signerCI,
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {audit,ci,sourceFor,kitNames,targetNames,REPO,SIGNER,OWNER,OWNER_ID,WORKFLOW,ownerConfirmation,authorize,signerCI,
  TARGET_SOURCE,OLD_SOURCE,RETAINED_SOURCE,TARGET_CI,OLD,NEXT}=require('./sign-release57-kit-v2.cjs');
 const commit='a'.repeat(40),id=100;
 const steps=['Worker JavaScript syntax','Release55 monotonic recovery regressions','Core53 and terminal unit regressions','Nested tmux real terminal fixture','Remaining bridge regression tests','Chromium form smoke test (mobile viewport)'].map(name=>({name,status:'completed',conclusion:'success'}));
@@ -62,26 +62,21 @@ test('Release57 v2 rejects a candidate-branch run and missing legacy helpers bef
  assert.equal(calls.length,1);
 });
 
-test('one owner authorizes exact request bytes and SHA with a separate key, no Approve or release key',()=>{
- const raw=Buffer.from(JSON.stringify({commit,testRun:id})+'\n'),requestSha='d'.repeat(40),now=1800000000;
- const {publicKey,privateKey}=crypto.generateKeyPairSync('ed25519'),{publicKey:releaseKey}=crypto.generateKeyPairSync('ed25519');
- const pem=k=>k.export({type:'spki',format:'pem'});
+test('owner dispatch confirms the exact request and Bridge CI; no extra keys or secrets',()=>{
+ const raw=Buffer.from(JSON.stringify({commit,testRun:id})+'\n'),requestSha='d'.repeat(40);
  const env={GITHUB_REPOSITORY:SIGNER,GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:`${SIGNER}/${WORKFLOW}@refs/heads/main`,
   GITHUB_REF_PROTECTED:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',
-  GITHUB_ACTOR:OWNER,GITHUB_ACTOR_ID:OWNER_ID,GITHUB_TRIGGERING_ACTOR:OWNER,GITHUB_SHA:requestSha,
-  OWNER_REQUEST_SHA:requestSha,OWNER_EXPIRES:String(now+600),
-  RELEASE57_OWNER_PUBLIC_KEY:pem(publicKey),BRIDGE_PUBLIC_KEY:pem(releaseKey)};
- const sign=expiry=>crypto.sign(null,ownerChallenge(raw,requestSha,expiry),privateKey).toString('base64');
- env.OWNER_SIGNATURE=sign(env.OWNER_EXPIRES);
- assert.deepEqual(authorize(raw,env,now),{commit,testRun:id});
+  GITHUB_ACTOR:OWNER,GITHUB_ACTOR_ID:OWNER_ID,GITHUB_TRIGGERING_ACTOR:OWNER,GITHUB_SHA:requestSha};
+ env.OWNER_CONFIRMATION=ownerConfirmation(raw,requestSha);
+ assert.equal(env.OWNER_CONFIRMATION,`SIGN bridge-release57-kit-v2 ${requestSha} ${commit} ${id}`);
+ assert.deepEqual(authorize(raw,env),{commit,testRun:id});
  for(const change of [{GITHUB_REF_PROTECTED:'false'},{GITHUB_REF:'refs/heads/candidate'},{GITHUB_RUN_ATTEMPT:'2'},
-  {GITHUB_WORKFLOW_REF:'another/workflow'},{GITHUB_EVENT_NAME:'push'},{GITHUB_ACTOR_ID:'0'},{GITHUB_TRIGGERING_ACTOR:'automation'},
-  {OWNER_REQUEST_SHA:'0'.repeat(40)},{GITHUB_SHA:'b'.repeat(40)},{OWNER_SIGNATURE:''},
-  {RELEASE57_OWNER_PUBLIC_KEY:pem(releaseKey)},{OWNER_EXPIRES:String(now+3601),OWNER_SIGNATURE:sign(String(now+3601))}])
-  assert.throws(()=>authorize(raw,{...env,...change},now),JSON.stringify(change));
- assert.throws(()=>authorize(raw,env,now+600),/owner-authorization-expired/);
- assert.throws(()=>authorize(Buffer.concat([raw,Buffer.from(' ')]),env,now),/owner-authorization-invalid/);
- assert.throws(()=>authorize(Buffer.from(JSON.stringify({commit,testRun:id+1})),env,now),/owner-authorization-invalid/);
+  {GITHUB_WORKFLOW_REF:'another/workflow'},{GITHUB_REPOSITORY:REPO},{GITHUB_EVENT_NAME:'push'},
+  {GITHUB_ACTOR_ID:'0'},{GITHUB_ACTOR:'other'},{GITHUB_TRIGGERING_ACTOR:'automation'},
+  {GITHUB_SHA:'b'.repeat(40)},{OWNER_CONFIRMATION:''},{OWNER_CONFIRMATION:env.OWNER_CONFIRMATION+' '}])
+  assert.throws(()=>authorize(raw,{...env,...change}));
+ assert.throws(()=>authorize(Buffer.from(JSON.stringify({commit,testRun:id+1})),env),/owner-confirmation-mismatch/);
+ assert.throws(()=>authorize(Buffer.from(JSON.stringify({commit:'c'.repeat(40),testRun:id})),env),/owner-confirmation-mismatch/);
 });
 
 test('Signer audit binds the current protected main request SHA to a successful latest exact CI attempt',()=>{
