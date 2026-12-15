@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "SIGN bridge-release57-kit-v2 <Signer request SHA> <Bridge main SHA> <Bridge CI run ID>"
+        description: "SIGN bridge-release57-kit-v2-<Bridge main SHA> <Signer request SHA> <Bridge main SHA> <Bridge CI run ID>"
         required: true
         type: string
 permissions:
@@ -44,12 +44,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Require a new standalone main request
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git diff --name-only --no-renames HEAD^1 HEAD)" = "release57-kit-v2-request.json"
-          test "$(git diff --numstat HEAD^1 HEAD)" = "1\t1\trelease57-kit-v2-request.json"
-          test -f release57-kit-v2-request.json && test ! -L release57-kit-v2-request.json
+      - name: Require a standalone main request
+        run: node sign-release57-kit-v2.cjs request-check
       - name: Audit exact release and owner authorization without signing key
         env:
           PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
