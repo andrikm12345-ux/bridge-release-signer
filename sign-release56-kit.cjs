@@ -5,7 +5,8 @@ const {execFileSync}=require('node:child_process');
 const {keys,signPayload}=require('./sign-helper-release-48.cjs');
 const REPO='andrikm12345-ux/gpt-termux-bridge',OLD='9ac64f2d041dcaf3ddd1baf74d5615c121b4afa3',NEXT='851e1139cb24e6542e0800554dd0c71fa539f27b';
 const OLD_SOURCE='23e3be6d845169ba7475a56fbce79562cd3c6cce',TARGET_SOURCE='0453021bc0ba4f907c462fd8a63eec99fcac1408',TARGET_CI=49502920106;
-const TAG='bridge-release56-kit-v1',OUT='release56-kit.json';
+const TAG='bridge-release56-kit-v2',OUT='release56-kit.json';
+const V1='bridge-release56-kit-v1',V1_COMMIT='679ed05f8274a9205105e4c46b21f739f89e875e',V1_SOURCE='dabf071399b5d1b0d85ce378039783b74db87f97';
 const groups={boot:['ctl.cjs','native-launcher.sh','runtime.cjs','supervisor.cjs','termux-boot-hook.sh','trust.cjs'],qa:['physical-adb.cjs','physical-adb-policy.cjs','physical-adb-transport.cjs','physical-adb-fixture.cjs'],native:['native-health.cjs','native-startup.cjs','native-boot-hook.sh']};
 const targetNames=['worker-release.cjs',...Object.entries(groups).flatMap(([c,ns])=>ns.map(n=>c+'/'+n))];
 const kitNames=['boot/runtime.cjs','boot/trust.cjs','boot55/runtime.cjs','native/release56-local-installer.cjs','tools/component-format-54.cjs','tools/component-preflight-54.cjs','tools/component-release-54.cjs','tools/offline-preflight-55.cjs',...['coordinator','drain-journal','envelope','file-adapter','guest-installer','idle-drain','local-binding','maintenance-approval','maintenance-guard','material','recovery-material','runtime-handoff','stop-owner','transaction'].map(n=>'tools/release56-'+n+'.cjs')].sort();
@@ -25,8 +26,12 @@ function ci(api,source,id){
 function sourceFor(n){const native=n.startsWith('native/'),worker=n==='worker-release.cjs';
  return [worker||native?TARGET_SOURCE:OLD_SOURCE,native?n.replace(/\.(cjs|sh)$/,'-55-detached.$1'):['boot/ctl.cjs','boot/runtime.cjs','boot/supervisor.cjs'].includes(n)?n.replace('boot/','boot55/'):n];
 }
+function publicationSlot(api,p){
+ const previous=api(p+'/git/ref/tags/'+V1);assert.equal(previous.ref,'refs/tags/'+V1);assert.equal(previous.object.sha,V1_COMMIT);
+ assert.ok(!api(p+'/git/matching-refs/tags/'+TAG).some(x=>x.ref==='refs/tags/'+TAG),'kit-v2-already-exists');
+}
 function prepare(req,env,api){
- own(req,['version','commit','testRun','helpers','target']);assert.equal(req.version,56);assert.match(req.commit,hex);assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
+ own(req,['version','commit','testRun','helpers','target']);assert.equal(req.version,56);assert.match(req.commit,hex);assert.notEqual(req.commit,V1_SOURCE);assert.ok(Number.isSafeInteger(req.testRun)&&req.testRun>0);
  own(req.helpers,kitNames);own(req.target,targetNames);for(const x of [...Object.values(req.helpers),...Object.values(req.target)])assert.match(x,hex);
  assert.equal(env.BRIDGE_TARGET_REPO,REPO);ci(api,req.commit,req.testRun);ci(api,TARGET_SOURCE,TARGET_CI);
  const p='repos/'+REPO,read=(c,n,pin)=>{
@@ -35,7 +40,7 @@ function prepare(req,env,api){
  };
  const oldTag=api(p+'/git/ref/tags/bridge-bundle-release-55');assert.equal(oldTag.object.sha,'2eab3d21860ccf4d213562dff8babdf6492b2454');
  const nativeTag=api(p+'/git/ref/tags/bridge-native55-detached-v1');assert.equal(nativeTag.object.sha,'44cbab6ff219624d98f4ffb560763ca07edd0f37');
- assert.ok(!api(p+'/git/matching-refs/tags/'+TAG).some(x=>x.ref==='refs/tags/'+TAG));
+ publicationSlot(api,p);
  assert.equal(blob(read(OLD_SOURCE,'worker-release.cjs',OLD)),OLD);
  const target=Object.fromEntries(targetNames.map(n=>{const [c,f]=sourceFor(n);return [n,read(c,f,req.target[n])];}));
  assert.equal(blob(target['worker-release.cjs']),NEXT);
@@ -71,4 +76,4 @@ if(require.main===module)try{
  assert.equal(process.env.SIGNING_ENABLED,'true');assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');assert.equal(process.env.GITHUB_REF,'refs/heads/main');
  const req=JSON.parse(fs.readFileSync('release56-kit-request.json','utf8'));console.log('signed Release56 kit: '+publish(prepare(req,process.env,api),api));
 }catch{console.error('release56-kit-signing-blocked');process.exitCode=1;}
-module.exports={prepare,publish,ci,sourceFor,kitNames,targetNames,REPO,TARGET_SOURCE,TARGET_CI,OLD_SOURCE,OLD,NEXT,TAG,OUT};
+module.exports={prepare,publish,ci,sourceFor,publicationSlot,kitNames,targetNames,REPO,TARGET_SOURCE,TARGET_CI,OLD_SOURCE,OLD,NEXT,TAG,OUT};
