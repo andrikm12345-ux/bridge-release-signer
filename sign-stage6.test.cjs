@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),a=require('node:assert/strict'),c=require('node:crypto');
-const {request,tag,authorize,confirmation,validate,seal,publish}=require('./sign-stage6.cjs');
+const {request,tag,authorize,confirmation,androidGate,validate,seal,publish}=require('./sign-stage6.cjs');
 const {REPO,SIGNER,OWNER,OWNER_ID,NEXT}=require('./sign-release57-kit-v2.cjs');
 const json=x=>Buffer.from(JSON.stringify(x)),sha=x=>c.createHash('sha256').update(x).digest('hex');
 const blob=x=>c.createHash('sha1').update('blob '+x.length+'\0').update(x).digest('hex');
@@ -55,4 +55,22 @@ test('публикация только создаёт новый ref после
  };
  a.equal(publish(api,{p,tree:id},r,content),id);
  a.ok(!seen.some(([,m])=>['PATCH','PUT','DELETE'].includes(m)));
+});
+
+test('Android QA проверяется на точном main и том же запуске; пропуск не считается успехом',()=>{
+ const {r}=fixture(),p='repos/'+REPO,source=r.source;
+ const run={id:123,run_attempt:2,status:'completed',conclusion:'success',head_sha:source,head_branch:'main',event:'push',
+  path:'.github/workflows/stage6-android-emulator.yml',repository:{full_name:REPO},head_repository:{full_name:REPO}};
+ const job={name:'Native Termux Android QA',head_sha:source,run_id:123,run_attempt:2,status:'completed',conclusion:'success',
+  steps:['Подготовить SDK и проверенный APK','Проверить переход в настоящем Termux на чистом AVD'].map(name=>({name,status:'completed',conclusion:'success'}))};
+ const api=(runs,jobs)=>url=>{
+  if(url===`${p}/actions/workflows/stage6-android-emulator.yml/runs?branch=main&event=push&head_sha=${source}`)return {workflow_runs:runs};
+  a.equal(url,`${p}/actions/runs/123/attempts/2/jobs?per_page=100`);return {total_count:jobs.length,jobs};
+ };
+ androidGate(api([run],[job]),source);
+ for(const runs of [[],[{...run,head_sha:'a'.repeat(40)}],[{...run,event:'workflow_dispatch'}],
+  [{...run,head_branch:'candidate/stage6-recovery-journal'}],[{...run,conclusion:'failure'},run]])
+  a.throws(()=>androidGate(api(runs,[job]),source));
+ for(const jobs of [[],[{...job,run_attempt:1}],[{...job,conclusion:'skipped'}],[{...job,steps:[job.steps[0]]}]])
+  a.throws(()=>androidGate(api([run],jobs),source));
 });
