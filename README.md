@@ -24,3 +24,9 @@ pins, signs the worker, cold boot, physical ADB and complete index together, the
 publishes a new `bridge-bundle-release-N` tag only after all four files have
 been read back. It never submits a supervisor-update issue and never updates an
 existing tag. The phone still needs the independent local verified rollout.
+
+## Защищённый выпуск этапа №6 GPT Bridge
+
+`sign-stage6.yml` использует существующую среду `release-signing`, прежний Ed25519-ключ и подтверждение владельца. Сборка из точного Git-коммита идёт на отдельном runner без ключа и токена публикации. Защищённый runner не загружает код Bridge, сверяет digest и все файлы, CI обоих `main` и создаёт только новый тег `bridge-stage6-r<revision>-<source>`.
+
+После штатного слияния реализации и успешного CI на точном `main` Bridge требуется отдельный request-only коммит `stage6-request.json` с `source`, `testRun`, `revision`, `digest`. Строка включает SHA запроса и digest комплекта. Запускать вручную только после успешной проверки точного `main` Signer. Маршрут ничего не устанавливает и не разрешает STOP или перезагрузку.

@@ -1,0 +1,82 @@
+name: Защищённое подписание этапа 6
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Строка SIGN из точного запроса этапа 6'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: bridge-signing
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.actor_id == '282589609' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Воспроизвести комплект без ключа и токена выпуска
+        env:
+          OWNER_CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -eu
+          node -e 'const s=require("./sign-stage6.cjs"),r=s.request(require("fs").readFileSync("stage6-request.json"));s.authorize(r,process.env);process.stdout.write(r.source)' > "$RUNNER_TEMP/bridge-sha"
+          source_sha=$(cat "$RUNNER_TEMP/bridge-sha")
+          git init -q "$RUNNER_TEMP/bridge"
+          git -C "$RUNNER_TEMP/bridge" fetch --no-tags --depth=1 https://github.com/andrikm12345-ux/gpt-termux-bridge.git "$source_sha"
+          git -C "$RUNNER_TEMP/bridge" checkout --detach "$source_sha"
+          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" node - "$RUNNER_TEMP/bridge" "$RUNNER_TEMP/unsigned.json" <<'JS'
+          const fs=require('node:fs'),[root,out]=process.argv.slice(2);
+          const {source,testRun,revision}=JSON.parse(fs.readFileSync('stage6-request.json'));
+          const {review,files}=require(root+'/tools/stage6-release-request.cjs').material(root,{source,testRun,revision});
+          const manifest=require(root+'/tools/stage6-install-kit.cjs').manifest(review);
+          fs.writeFileSync(out,JSON.stringify({manifest,review,files:Object.fromEntries(Object.entries(files).map(([n,b])=>[n,b.toString('base64')]))}));
+          JS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage6-unsigned
+          path: ${{ runner.temp }}/unsigned.json
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.actor_id == '282589609' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    permissions:
+      contents: read
+      actions: read
+    env:
+      OWNER_CONFIRMATION: ${{ inputs.confirmation }}
+      BRIDGE_PUBLIC_KEY: ${{ vars.BRIDGE_PUBLIC_KEY }}
+      SIGNER_AUDIT_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage6-unsigned
+          path: ${{ runner.temp }}/stage6-audit
+      - name: Проверить точный запрос без ключа
+        env:
+          PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
+        run: node sign-stage6.cjs audit "$RUNNER_TEMP/stage6-audit/unsigned.json"
+      - name: Подписать и создать новый тег
+        env:
+          SIGNING_ENABLED: ${{ vars.SIGNING_ENABLED }}
+          PRIVATE_RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_TOKEN }}
+          BRIDGE_SIGNING_KEY: ${{ secrets.BRIDGE_SIGNING_KEY }}
+        run: node sign-stage6.cjs sign "$RUNNER_TEMP/stage6-audit/unsigned.json"
