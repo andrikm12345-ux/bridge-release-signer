@@ -45,7 +45,8 @@ function gate(r,api,signerApi,head){
  ci(api,r.source,r.testRun,true);
  const run=api(`${p}/actions/runs/${r.testRun}`);
  const jobs=api(`${p}/actions/runs/${r.testRun}/attempts/${run.run_attempt}/jobs?per_page=100`).jobs;
- a.equal(jobs[0].steps.filter(t=>t.name==='Этап 6 — журнал независимого восстановления'&&t.status==='completed'&&t.conclusion==='success').length,1);
+ for(const n of ['Этап 6 — журнал независимого восстановления','Подготовить неподписанный комплект этапа 6'])
+  a.equal(jobs[0].steps.filter(t=>t.name===n&&t.status==='completed'&&t.conclusion==='success').length,1);
  const bridge=api(p+'/branches/main');a.equal(bridge.commit.sha,r.source);
  const w=api(`${p}/contents/worker-release.cjs?ref=${r.source}`);a.equal(w.sha,NEXT);
  a.ok(!api(`${p}/git/matching-refs/tags/${tag(r)}`).some(t=>t.ref===`refs/tags/${tag(r)}`));
@@ -110,10 +111,11 @@ if(require.main===module)try{
  const [mode,...args]=process.argv.slice(2),env=process.env,r=request(fs.readFileSync(FILE));
  if(mode==='confirmation'){a.equal(args.length,1);console.log(confirmation(r,args[0]));}
  else{
-  a.ok(['audit','sign'].includes(mode)&&args.length===1);authorize(r,env);
+  a.ok((['audit','sign'].includes(mode)&&args.length===1)||(mode==='locate'&&args.length===0));authorize(r,env);
   const git=(...xs)=>execFileSync('/usr/bin/git',xs,{encoding:'utf8',maxBuffer:4096});
   a.equal(git('rev-parse','HEAD').trim(),env.GITHUB_SHA);
   a.match(git('diff','--name-status','--no-renames','HEAD^1','HEAD'),/^[AM]\tstage6-request[.]json\n?$/u);
+  if(mode==='locate'){fs.appendFileSync(env.GITHUB_OUTPUT,`run=${r.testRun}\n`);return;}
   const state=gate(r,client(env.PRIVATE_RELEASE_TOKEN),client(env.SIGNER_AUDIT_TOKEN),env.GITHUB_SHA);
   const input=validate(r,fs.readFileSync(args[0]));
   if(mode==='sign'){
