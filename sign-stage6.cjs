@@ -27,6 +27,26 @@ function authorize(r,env){
  a.ok(typeof text==='string'&&text.length<=512&&/^[\x20-\x7e\t\r\n]+$/u.test(text)&&!/\r(?!\n)/u.test(text));
  a.equal(text.trim().replace(/[ \t\r\n]+/gu,' '),confirmation(r,env.GITHUB_SHA));
 }
+// Independent exact-main Android evidence; no CI inputs or candidate code execute here.
+function androidGate(api,source){
+ a.match(source,HEX);
+ const p='repos/'+REPO,workflow='stage6-android-emulator.yml';
+ const runs=api(`${p}/actions/workflows/${workflow}/runs?branch=main&event=push&head_sha=${source}`).workflow_runs;
+ a.ok(Array.isArray(runs)&&runs.length>0,'android-ci-missing');
+ const run=runs[0];
+ a.equal(run.path,'.github/workflows/'+workflow);a.equal(run.head_sha,source);
+ a.equal(run.head_branch,'main');a.equal(run.event,'push');
+ a.equal(run.repository?.full_name,REPO);a.equal(run.head_repository?.full_name,REPO);
+ a.equal(run.status,'completed');a.equal(run.conclusion,'success','android-ci-failed');
+ a.ok(Number.isSafeInteger(run.id)&&run.id>0&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0);
+ const result=api(`${p}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+ a.equal(result.total_count,1);a.equal(result.jobs.length,1);
+ const job=result.jobs[0];
+ a.equal(job.name,'Native Termux Android QA');a.equal(job.head_sha,source);a.equal(job.run_id,run.id);
+ a.equal(job.run_attempt,run.run_attempt);a.equal(job.status,'completed');a.equal(job.conclusion,'success');
+ for(const name of ['Подготовить SDK и проверенный APK','Проверить переход в настоящем Termux на чистом AVD'])
+  a.equal(job.steps.filter(t=>t.name===name&&t.status==='completed'&&t.conclusion==='success').length,1);
+}
 function gate(r,api,signerApi,head){
  const p='repos/'+REPO,s='repos/'+SIGNER;
  const branch=signerApi(s+'/branches/main');a.equal(branch.protected,true);a.equal(branch.commit.sha,head);
@@ -43,6 +63,7 @@ function gate(r,api,signerApi,head){
  a.equal(j.run_attempt,x.run_attempt);a.equal(j.status,'completed');a.equal(j.conclusion,'success');
  a.equal(j.steps.filter(t=>t.name==='Проверить политику и подпись тестовым ключом'&&t.status==='completed'&&t.conclusion==='success').length,1);
  ci(api,r.source,r.testRun,true);
+ androidGate(api,r.source);
  const run=api(`${p}/actions/runs/${r.testRun}`);
  const jobs=api(`${p}/actions/runs/${r.testRun}/attempts/${run.run_attempt}/jobs?per_page=100`).jobs;
  for(const n of ['Этап 6 — журнал независимого восстановления','Подготовить неподписанный комплект этапа 6'])
@@ -125,4 +146,4 @@ if(require.main===module)try{
   }else console.log('Точный комплект этапа №6 проверен без ключа подписи.');
  }
 }catch{console.error('Подписание этапа №6 заблокировано.');process.exitCode=1;}
-module.exports={request,tag,authorize,confirmation,gate,validate,seal,publish};
+module.exports={request,tag,authorize,confirmation,gate,androidGate,validate,seal,publish};
