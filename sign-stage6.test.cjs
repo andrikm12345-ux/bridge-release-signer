@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),a=require('node:assert/strict'),c=require('node:crypto');
-const {request,tag,authorize,confirmation,androidGate,validate,seal,publish}=require('./sign-stage6.cjs');
+const {request,fromInputs,tag,authorize,androidGate,validate,seal,publish}=require('./sign-stage6.cjs');
 const {REPO,SIGNER,OWNER,OWNER_ID,NEXT}=require('./sign-release57-kit-v2.cjs');
 const json=x=>Buffer.from(JSON.stringify(x)),sha=x=>c.createHash('sha256').update(x).digest('hex');
 const blob=x=>c.createHash('sha1').update('blob '+x.length+'\0').update(x).digest('hex');
@@ -20,14 +20,17 @@ function fixture(){
  const env={GITHUB_REPOSITORY:SIGNER,GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
   GITHUB_WORKFLOW_REF:`${SIGNER}/.github/workflows/sign-stage6.yml@refs/heads/main`,GITHUB_EVENT_NAME:'workflow_dispatch',
   GITHUB_ACTOR:OWNER,GITHUB_ACTOR_ID:OWNER_ID,GITHUB_TRIGGERING_ACTOR:OWNER,GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:head,
-  OWNER_CONFIRMATION:confirmation(r,head)};
+  STAGE6_SOURCE:source,STAGE6_TEST_RUN:String(testRun),STAGE6_DIGEST:r.digest};
  return {r,env,head,b:{manifest,review,files:all}};
 }
 test('запрос допускает только владельца, защищённый main и точный комплект',()=>{
  const {r,env}=fixture();authorize(r,env);
- authorize(r,{...env,OWNER_CONFIRMATION:env.OWNER_CONFIRMATION.split(' ').join('\r\n')});
+ a.deepEqual(fromInputs(env),r);
  for(const bad of [{GITHUB_ACTOR_ID:'0'},{GITHUB_REF_PROTECTED:'false'},{GITHUB_RUN_ATTEMPT:'2'},
-  {OWNER_CONFIRMATION:env.OWNER_CONFIRMATION.replace(r.digest,r.digest.slice(0,8)+'\n'+r.digest.slice(8))}])
+  {GITHUB_EVENT_NAME:'push'},{GITHUB_TRIGGERING_ACTOR:'someone'},{GITHUB_SHA:'main'},
+  {STAGE6_DIGEST:r.digest.slice(0,8)+'\n'+r.digest.slice(8)},{STAGE6_DIGEST:'0'.repeat(64)},
+  {STAGE6_SOURCE:'1'.repeat(39)},{STAGE6_SOURCE:'main'},{STAGE6_TEST_RUN:'042'},{STAGE6_TEST_RUN:'43'},
+  {STAGE6_TEST_RUN:'42 '},{STAGE6_SOURCE:undefined}])
   a.throws(()=>authorize(r,{...env,...bad}));
  a.throws(()=>request(json({...r,source:'main'})));
 });

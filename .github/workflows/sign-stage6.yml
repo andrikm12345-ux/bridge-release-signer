@@ -2,8 +2,16 @@ name: Защищённое подписание этапа 6
 on:
   workflow_dispatch:
     inputs:
-      confirmation:
-        description: 'Строка SIGN из точного запроса этапа 6'
+      source:
+        description: 'Точный SHA main Bridge (40 hex)'
+        required: true
+        type: string
+      test_run:
+        description: 'ID запуска Bridge candidate integration checks на этом SHA'
+        required: true
+        type: string
+      digest:
+        description: 'SHA-256 манифеста комплекта (64 hex)'
         required: true
         type: string
 permissions:
@@ -20,7 +28,9 @@ jobs:
       contents: read
       actions: read
     env:
-      OWNER_CONFIRMATION: ${{ inputs.confirmation }}
+      STAGE6_SOURCE: ${{ inputs.source }}
+      STAGE6_TEST_RUN: ${{ inputs.test_run }}
+      STAGE6_DIGEST: ${{ inputs.digest }}
       BRIDGE_PUBLIC_KEY: ${{ vars.BRIDGE_PUBLIC_KEY }}
       SIGNER_AUDIT_TOKEN: ${{ github.token }}
     steps:

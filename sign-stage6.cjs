@@ -3,7 +3,7 @@ const a=require('node:assert/strict'),c=require('node:crypto'),fs=require('node:
 const {execFileSync}=require('node:child_process');
 const {keys,signPayload}=require('./sign-helper-release-48.cjs');
 const {ci,REPO,SIGNER,OWNER,OWNER_ID,NEXT}=require('./sign-release57-kit-v2.cjs');
-const FILE='stage6-request.json',WORKFLOW='.github/workflows/sign-stage6.yml',OUT='bridge-stage6-kit.json';
+const WORKFLOW='.github/workflows/sign-stage6.yml',OUT='bridge-stage6-kit.json';
 const HEX=/^[0-9a-f]{40}$/u,SHA=/^[0-9a-f]{64}$/u;
 const names=['meter','nativeMeter','core','coreBoot','nativeCore','nativeBundle'];
 const groups=['native-bootstrap','guest-bootstrap','meter','core','native-candidates','core-boot'];
@@ -17,15 +17,21 @@ function request(raw){
  for(const v of [r.testRun,r.revision])a.ok(Number.isSafeInteger(v)&&v>0);
  return r;
 }
+// The request comes from the owner's dispatch inputs, not from a commit to
+// this repository. Bridge CI builds every kit with revision 1.
+function fromInputs(env){
+ const source=env.STAGE6_SOURCE,run=env.STAGE6_TEST_RUN,digest=env.STAGE6_DIGEST;
+ a.ok(typeof source==='string'&&HEX.test(source)&&typeof digest==='string'&&SHA.test(digest)&&
+  typeof run==='string'&&/^[1-9][0-9]{0,15}$/u.test(run));
+ return request(json({source,testRun:Number(run),revision:1,digest}));
+}
 const tag=r=>`bridge-stage6-r${r.revision}-${r.source}`;
-function confirmation(r,head){a.match(head,HEX);return `SIGN ${tag(r)} ${head} ${r.source} ${r.testRun} ${r.digest}`;}
 function authorize(r,env){
  for(const [k,v] of Object.entries({GITHUB_REPOSITORY:SIGNER,GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
   GITHUB_WORKFLOW_REF:`${SIGNER}/${WORKFLOW}@refs/heads/main`,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:OWNER,
   GITHUB_ACTOR_ID:OWNER_ID,GITHUB_TRIGGERING_ACTOR:OWNER,GITHUB_RUN_ATTEMPT:'1'}))a.equal(env[k],v);
- const text=env.OWNER_CONFIRMATION;
- a.ok(typeof text==='string'&&text.length<=512&&/^[\x20-\x7e\t\r\n]+$/u.test(text)&&!/\r(?!\n)/u.test(text));
- a.equal(text.trim().replace(/[ \t\r\n]+/gu,' '),confirmation(r,env.GITHUB_SHA));
+ a.match(env.GITHUB_SHA,HEX);
+ a.deepEqual(fromInputs(env),r);
 }
 // Independent exact-main Android evidence; no CI inputs or candidate code execute here.
 function androidGate(api,source){
@@ -129,13 +135,12 @@ function client(token,readOnly=true){
  };
 }
 if(require.main===module)try{
- const [mode,...args]=process.argv.slice(2),env=process.env,r=request(fs.readFileSync(FILE));
- if(mode==='confirmation'){a.equal(args.length,1);console.log(confirmation(r,args[0]));}
- else{
+ const [mode,...args]=process.argv.slice(2),env=process.env;
+ const r=fromInputs(env);
+ {
   a.ok((['audit','sign'].includes(mode)&&args.length===1)||(mode==='locate'&&args.length===0));authorize(r,env);
   const git=(...xs)=>execFileSync('/usr/bin/git',xs,{encoding:'utf8',maxBuffer:4096});
   a.equal(git('rev-parse','HEAD').trim(),env.GITHUB_SHA);
-  a.match(git('diff','--name-status','--no-renames','HEAD^1','HEAD'),/^[AM]\tstage6-request[.]json\n?$/u);
   if(mode==='locate'){fs.appendFileSync(env.GITHUB_OUTPUT,`run=${r.testRun}\n`);return;}
   const state=gate(r,client(env.PRIVATE_RELEASE_TOKEN),client(env.SIGNER_AUDIT_TOKEN),env.GITHUB_SHA);
   const input=validate(r,fs.readFileSync(args[0]));
@@ -146,4 +151,4 @@ if(require.main===module)try{
   }else console.log('Точный комплект этапа №6 проверен без ключа подписи.');
  }
 }catch{console.error('Подписание этапа №6 заблокировано.');process.exitCode=1;}
-module.exports={request,tag,authorize,confirmation,gate,androidGate,validate,seal,publish};
+module.exports={request,fromInputs,tag,authorize,gate,androidGate,validate,seal,publish};
